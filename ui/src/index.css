@@ -757,6 +757,48 @@ body {
   background: rgba(148, 163, 184, 0.4);
 }
 
+/* xterm 选区层叠上下文与文字清晰度防御优化 */
+.xterm .xterm-rows {
+  position: relative !important;
+  z-index: 2 !important;
+}
+
+.xterm .xterm-rows span {
+  position: relative;
+}
+
+/* 核心关键：未选中的字符 span 具有终端底色，天然遮挡底层选区向左溢出的任何亚像素色块，绝不切断或盖住文字 */
+.xterm .xterm-rows span:not(.xterm-decoration-top) {
+  background-color: #080e18;
+}
+
+/* 选区内的字符 span 具有选区高亮色与纯白文字，边界精准贴合字符 */
+.xterm .xterm-rows span.xterm-decoration-top {
+  position: relative;
+  z-index: 3 !important;
+  background-color: rgba(45, 212, 191, 0.32) !important;
+  color: #ffffff !important;
+}
+
+.xterm .xterm-selection {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1 !important;
+  pointer-events: none !important;
+}
+
+.xterm .xterm-selection div {
+  position: absolute;
+  pointer-events: none !important;
+  background-color: rgba(45, 212, 191, 0.32) !important;
+}
+
+.xterm:not(.focus) .xterm-selection div,
+.xterm:not(.focus) .xterm-rows span.xterm-decoration-top {
+  background-color: rgba(45, 212, 191, 0.18) !important;
+}
+
 .shell-list-item {
   margin-bottom: 8px;
   padding: 10px 10px;
