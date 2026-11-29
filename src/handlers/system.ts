@@ -117,11 +117,16 @@ export async function handleSysinfo(args: SshSysinfoArgs) {
   }
 }
 
+function escapePosixShellArg(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
 // --- Processes ---
 
 export async function handleProcesses(args: SshProcessesArgs) {
   const sortCol = args.sort === "memory" ? "%mem" : args.sort === "cpu" ? "%cpu" : "pid";
-  const limit = args.limit ?? 20;
+  const rawLimit = Number(args.limit ?? 20);
+  const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(500, Math.floor(rawLimit))) : 20;
   const psCmd = `ps aux --sort=-${sortCol} | head -${limit + 1}`;
   const timeout = args.timeout ?? 15000;
 
@@ -137,9 +142,10 @@ export async function handleProcesses(args: SshProcessesArgs) {
 export async function handleDiskUsage(args: SshDiskUsageArgs) {
   const target = args.path ?? "/";
   const timeout = args.timeout ?? 15000;
+  const escapedTarget = escapePosixShellArg(target);
 
   const result = await resolveClient(args, (client) =>
-    execSimple(client, `df -h ${target} 2>/dev/null || df -h`, timeout)
+    execSimple(client, `df -h ${escapedTarget} 2>/dev/null || df -h`, timeout)
   ) as string;
 
   return { content: [{ type: "text" as const, text: result.trim() || "(no output)" }] };
@@ -150,7 +156,7 @@ export async function handleDiskUsage(args: SshDiskUsageArgs) {
 
 export async function handleProcInfo(args: SshProcInfoArgs) {
   const pid = Number(args.pid);
-  if (isNaN(pid) || pid <= 0) {
+  if (!Number.isInteger(pid) || pid <= 0) {
     return { content: [{ type: "text" as const, text: `Error: Invalid PID '${args.pid}'` }], isError: true };
   }
 

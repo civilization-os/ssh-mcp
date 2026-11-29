@@ -7,6 +7,7 @@ sessions-meta.json
 .mcp.json
 coverage/
 .mcp-key
+known-hosts.json
 .reasonix/
 desktop-dist/
 release/

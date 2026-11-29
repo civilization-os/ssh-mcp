@@ -194,6 +194,14 @@ export async function handleMcpToolCall(name: string, args: any, globalHttpPort:
       }
 
       case "ssh_web_start": {
+        if (process.env.SSH_MCP_DESKTOP_MANAGED === "1") {
+          return {
+            content: [{
+              type: "text",
+              text: `SSH-MCP Desktop is managing the Web Dashboard on port ${globalHttpPort}. Please use the SSH-MCP Desktop application window directly (external browsers do not have the Desktop Bearer token).`,
+            }],
+          };
+        }
         const url = `http://localhost:${globalHttpPort}`;
         const platform = process.platform;
         let command = "";

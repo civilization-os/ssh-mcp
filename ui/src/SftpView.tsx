@@ -94,6 +94,7 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
 
   const uploadRef = useRef<HTMLInputElement>(null);
   const tableCardRef = useRef<HTMLDivElement>(null);
+  const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useGSAP(() => {
     if (!loading && files.length > 0) {
@@ -110,7 +111,7 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
         clearProps: "all",
       });
     }
-  }, { scope: tableCardRef, dependencies: [path, loading, searchQuery] });
+  }, { scope: tableCardRef, dependencies: [path, loading] });
 
   const t = (key: keyof typeof translations["en"]): string =>
     translations[lang][key] || translations["en"][key] || "";
@@ -121,7 +122,14 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
 
   const showStatus = useCallback((msg: string, type: "success" | "error") => {
     setStatus({ msg, type });
-    setTimeout(() => setStatus({ msg: "", type: "" }), 3500);
+    if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
+    statusTimerRef.current = setTimeout(() => setStatus({ msg: "", type: "" }), 3500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
+    };
   }, []);
 
   const loadFiles = useCallback(async (targetPath: string) => {
@@ -234,7 +242,9 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
         );
         const data = await res.json();
         if (!data.isError) deletedCount++;
-      } catch {}
+      } catch (err) {
+        console.error("Failed to delete item:", name, err);
+      }
     }
     showStatus(`✓ ${t("sftpDeletedOk")} (${deletedCount}/${count})`, "success");
     loadFiles(path);
@@ -368,7 +378,9 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
           try {
             const parsed = JSON.parse(xhr.responseText);
             errText = parsed.error || parsed.content?.[0]?.text || errText;
-          } catch {}
+          } catch (err) {
+            console.debug("Non-JSON upload error response:", err);
+          }
           setTransfers(prev => prev.map(item => item.id === id ? {
             ...item,
             status: "error",
@@ -412,7 +424,9 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
       try {
         await uploadWithProgress(file);
         successCount++;
-      } catch {}
+      } catch (err) {
+        console.error("File upload failed:", file.name, err);
+      }
     }
     if (successCount > 0) {
       showStatus(`✓ ${t("sftpUploadOk")} (${successCount}/${filesToUpload.length})`, "success");

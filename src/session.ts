@@ -15,6 +15,7 @@ fs.mkdirSync(DATA_DIRECTORY, { recursive: true });
 const SESSIONS_STORE_PATH = path.join(DATA_DIRECTORY, "sessions-store.json");
 const SESSIONS_META_PATH = path.join(DATA_DIRECTORY, "sessions-meta.json");
 const ENCRYPTION_KEY_PATH = path.join(DATA_DIRECTORY, ".mcp-key");
+const KNOWN_HOSTS_PATH = path.join(DATA_DIRECTORY, "known-hosts.json");
 
 export const SESSION_IDLE_TIMEOUT_MS = 30 * 60 * 1000; // 30 min
 const CLEANUP_INTERVAL_MS = 5 * 60 * 1000; // 5 min
@@ -61,17 +62,17 @@ function normalizeOptionalString(value: unknown): string | undefined {
 }
 
 function getOrCreateEncryptionKey(): Buffer {
-  try {
-    if (!fs.existsSync(ENCRYPTION_KEY_PATH)) {
-      const key = crypto.randomBytes(32).toString("hex");
-      fs.writeFileSync(ENCRYPTION_KEY_PATH, key, "utf-8");
-    }
-    const keyHex = fs.readFileSync(ENCRYPTION_KEY_PATH, "utf-8").trim();
-    return Buffer.from(keyHex, "hex");
-  } catch (e) {
-    console.error("[session] Failed to get or create encryption key:", e);
-    return Buffer.alloc(32, "ssh-mcp-fallback-encryption-key-32");
+  if (!fs.existsSync(ENCRYPTION_KEY_PATH)) {
+    const key = crypto.randomBytes(32).toString("hex");
+    fs.writeFileSync(ENCRYPTION_KEY_PATH, key, { encoding: "utf-8", mode: 0o600 });
+    try { fs.chmodSync(ENCRYPTION_KEY_PATH, 0o600); } catch {}
   }
+  const keyHex = fs.readFileSync(ENCRYPTION_KEY_PATH, "utf-8").trim();
+  const keyBuf = Buffer.from(keyHex, "hex");
+  if (keyBuf.length !== 32) {
+    throw new Error("Invalid encryption key length in .mcp-key; expected 32 bytes (64 hex chars).");
+  }
+  return keyBuf;
 }
 
 function encrypt(text: string): string {
@@ -153,7 +154,8 @@ function saveSessionMeta() {
     meta.push(m);
   }
   try {
-    fs.writeFileSync(SESSIONS_META_PATH, JSON.stringify(meta, null, 2), "utf-8");
+    fs.writeFileSync(SESSIONS_META_PATH, JSON.stringify(meta, null, 2), { encoding: "utf-8", mode: 0o600 });
+    try { fs.chmodSync(SESSIONS_META_PATH, 0o600); } catch {}
     globalEvents.emit("sessions_changed");
   } catch (e) {
     console.error("[session] Failed to save session metadata:", e);
@@ -236,8 +238,8 @@ export function loadSessionMeta(): void {
 
 export async function loadAndReconnectSessions(): Promise<void> {
   loadSessionMeta();
-  // Auto-reconnect is intentionally NOT performed — credentials are never persisted.
-  // Users can reconnect from the UI or via ssh_connect.
+  // Auto-reconnect on startup is intentionally NOT performed; sessions stay disconnected
+  // until the user reconnects from the UI or via ssh_connect.
 }
 
 function registerClientListeners(sessionId: string, client: Client) {
@@ -311,14 +313,53 @@ function generateId(prefix: string = "sess"): string {
   return `${prefix}_${Date.now()}_${nextId++}`;
 }
 
+export function verifyHostKey(host: string, port: number, keyHash: string): boolean {
+  const key = `${host.toLowerCase()}:${port}`;
+  let knownHosts: Record<string, string> = {};
+  try {
+    if (fs.existsSync(KNOWN_HOSTS_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(KNOWN_HOSTS_PATH, "utf-8"));
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        knownHosts = parsed;
+      }
+    }
+  } catch (err) {
+    console.error("[session] Failed to read known-hosts.json:", err);
+    return false;
+  }
+
+  const existing = knownHosts[key];
+  if (existing) {
+    if (existing !== keyHash) {
+      console.error(`[session] WARNING: SSH host key mismatch for ${key}! Expected ${existing}, got ${keyHash}. Connection rejected.`);
+      return false;
+    }
+    return true;
+  }
+
+  // Trust On First Use (TOFU): record the host key fingerprint on initial connection
+  knownHosts[key] = keyHash;
+  try {
+    fs.writeFileSync(KNOWN_HOSTS_PATH, JSON.stringify(knownHosts, null, 2), { encoding: "utf-8", mode: 0o600 });
+    try { fs.chmodSync(KNOWN_HOSTS_PATH, 0o600); } catch {}
+  } catch (err) {
+    console.error("[session] Failed to persist known-hosts.json:", err);
+  }
+  return true;
+}
+
 export function buildConnectConfig(creds: Partial<SshCredentials>): ConnectConfig {
+  const host = creds.host ?? "localhost";
+  const port = creds.port ?? 22;
   const config: ConnectConfig = {
-    host: creds.host ?? "localhost",
-    port: creds.port ?? 22,
+    host,
+    port,
     username: creds.username ?? "root",
     readyTimeout: creds.timeout ?? 10000,
     keepaliveInterval: 15000,
     keepaliveCountMax: 3,
+    hostHash: "sha256",
+    hostVerifier: (hashedKey: string) => verifyHostKey(host, port, hashedKey),
   };
   if (creds.password) {
     config.password = creds.password;

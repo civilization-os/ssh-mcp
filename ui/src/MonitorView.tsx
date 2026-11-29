@@ -51,6 +51,7 @@ export function MonitorView({ sessionId, lang }: MonitorViewProps) {
   const [isPaused, setIsPaused] = useState(false);
   const [procFilter, setProcFilter] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
+  const statsInFlightRef = useRef(false);
 
   useGSAP(() => {
     gsap.from(".monitor-stat-card", {
@@ -79,14 +80,15 @@ export function MonitorView({ sessionId, lang }: MonitorViewProps) {
       return { label: line.slice(0, idx), value: line.slice(idx + 1).trim() };
     });
 
-  const loadMonitorData = useCallback(async () => {
+  const loadMonitorData = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     try {
       const [sysRes, procRes] = await Promise.all([
-        fetch(`${API_BASE}/api/sessions/${sessionId}/sysinfo`),
-        fetch(`${API_BASE}/api/sessions/${sessionId}/processes?limit=25`)
+        fetch(`${API_BASE}/api/sessions/${sessionId}/sysinfo`, { signal }),
+        fetch(`${API_BASE}/api/sessions/${sessionId}/processes?limit=25`, { signal })
       ]);
       const [sysData, procData] = await Promise.all([sysRes.json(), procRes.json()]);
+      if (signal?.aborted) return;
       if (sysData.content && sysData.content[0]) {
         setSysinfo(sysData.content[0].text);
       }
@@ -115,17 +117,20 @@ export function MonitorView({ sessionId, lang }: MonitorViewProps) {
         setProcesses(list);
       }
     } catch (e) {
+      if (e instanceof Error && e.name === "AbortError") return;
       console.error("Failed to load monitor data:", e);
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, [sessionId]);
 
-  const loadLiveStats = useCallback(async () => {
-    if (isPaused) return;
+  const loadLiveStats = useCallback(async (signal?: AbortSignal) => {
+    if (isPaused || statsInFlightRef.current) return;
+    statsInFlightRef.current = true;
     try {
-      const res = await fetch(`${API_BASE}/api/sessions/${sessionId}/stats`);
+      const res = await fetch(`${API_BASE}/api/sessions/${sessionId}/stats`, { signal });
       const data = await res.json();
+      if (signal?.aborted) return;
       if (!data.error) {
         const date = new Date(data.time);
         const timeStr = `${date.getHours().toString().padStart(2, "0")}:${date.getMinutes().toString().padStart(2, "0")}:${date.getSeconds().toString().padStart(2, "0")}`;
@@ -137,19 +142,24 @@ export function MonitorView({ sessionId, lang }: MonitorViewProps) {
         });
       }
     } catch (e) {
+      if (e instanceof Error && e.name === "AbortError") return;
       console.error("Failed to load live stats", e);
+    } finally {
+      statsInFlightRef.current = false;
     }
   }, [sessionId, isPaused]);
 
   useEffect(() => {
+    const controller = new AbortController();
     const initialLoad = window.setTimeout(() => {
-      void loadMonitorData();
-      void loadLiveStats();
+      void loadMonitorData(controller.signal);
+      void loadLiveStats(controller.signal);
     }, 0);
-    const timer = setInterval(loadMonitorData, 10000);
-    const statsTimer = setInterval(loadLiveStats, 1000);
+    const timer = setInterval(() => void loadMonitorData(controller.signal), 10000);
+    const statsTimer = setInterval(() => void loadLiveStats(controller.signal), 1000);
 
     return () => {
+      controller.abort();
       window.clearTimeout(initialLoad);
       clearInterval(timer);
       clearInterval(statsTimer);

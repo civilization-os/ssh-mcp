@@ -12,17 +12,26 @@ const API_BASE = "";
 
 export function EditorView({ sessionId, filePath, onClose }: EditorViewProps) {
   const [content, setContent] = useState<string>("");
+  const [docStats, setDocStats] = useState<{ lines: number; chars: number }>({ lines: 1, chars: 0 });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
   const [toast, setToast] = useState<{ msg: string; type: "success" | "error" | "" }>({ msg: "", type: "" });
   const editorRef = useRef<Parameters<OnMount>[0] | null>(null);
   const initialContentRef = useRef<string>("");
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showToast = (msg: string, type: "success" | "error") => {
     setToast({ msg, type });
-    setTimeout(() => setToast({ msg: "", type: "" }), 3000);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast({ msg: "", type: "" }), 3000);
   };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -35,6 +44,7 @@ export function EditorView({ sessionId, filePath, onClose }: EditorViewProps) {
         if (!res.ok) throw new Error("Failed to load file");
         const text = await res.text();
         setContent(text);
+        setDocStats({ lines: text.split("\n").length, chars: text.length });
         initialContentRef.current = text;
         setIsDirty(false);
       } catch (error: unknown) {
@@ -60,6 +70,7 @@ export function EditorView({ sessionId, filePath, onClose }: EditorViewProps) {
     editor.onDidChangeModelContent(() => {
       const val = editor.getValue();
       setIsDirty(val !== initialContentRef.current);
+      setDocStats({ lines: val.split("\n").length, chars: val.length });
     });
   };
 
@@ -93,8 +104,8 @@ export function EditorView({ sessionId, filePath, onClose }: EditorViewProps) {
   };
 
   const fileName = filePath.split("/").pop() || "";
-  const linesCount = (editorRef.current?.getValue() ?? content).split("\n").length;
-  const charsCount = (editorRef.current?.getValue() ?? content).length;
+  const linesCount = docStats.lines;
+  const charsCount = docStats.chars;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", width: "100%", backgroundColor: "#0e1722", borderLeft: "1px solid #1f2d3a", position: "relative" }}>

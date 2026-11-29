@@ -21,30 +21,68 @@ import { globalEvents } from "../eventBus.js";
 
 function withSftp<T>(client: Client, timeoutMs: number, fn: (sftp: import("ssh2").SFTPWrapper) => Promise<T>): Promise<T> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`SFTP operation timeout after ${timeoutMs}ms`)), timeoutMs);
+    let activeSftp: import("ssh2").SFTPWrapper | undefined;
+    let settled = false;
+    const timer = setTimeout(() => {
+      settled = true;
+      if (activeSftp && (client as any)._sftp === activeSftp) {
+        (client as any)._sftp = undefined;
+        try { activeSftp.end(); } catch {}
+      }
+      reject(new Error(`SFTP operation timeout after ${timeoutMs}ms`));
+    }, timeoutMs);
+
+    const runWithChannel = (sftp: import("ssh2").SFTPWrapper) => {
+      activeSftp = sftp;
+      fn(sftp)
+        .then(
+          (value) => {
+            if (!settled) {
+              settled = true;
+              clearTimeout(timer);
+              resolve(value);
+            }
+          },
+          (err) => {
+            if (!settled) {
+              settled = true;
+              clearTimeout(timer);
+              reject(err);
+            }
+          },
+        );
+    };
 
     const cachedSftp = (client as any)._sftp;
     if (cachedSftp) {
-      fn(cachedSftp).finally(() => {
-        clearTimeout(timer);
-      }).then(resolve, reject);
+      runWithChannel(cachedSftp);
       return;
     }
 
     client.sftp((err, sftp) => {
-      if (err) { clearTimeout(timer); reject(err); return; }
-      
+      if (err) {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          reject(err);
+        }
+        return;
+      }
+
+      if (settled) {
+        try { sftp.end(); } catch {}
+        return;
+      }
+
       // Cache it to avoid ~1s channel creation overhead per request
       (client as any)._sftp = sftp;
       if (typeof (sftp as any).on === "function") {
-        sftp.on("end", () => { (client as any)._sftp = undefined; });
-        sftp.on("error", () => { (client as any)._sftp = undefined; });
-        sftp.on("close", () => { (client as any)._sftp = undefined; });
+        sftp.on("end", () => { if ((client as any)._sftp === sftp) (client as any)._sftp = undefined; });
+        sftp.on("error", () => { if ((client as any)._sftp === sftp) (client as any)._sftp = undefined; });
+        sftp.on("close", () => { if ((client as any)._sftp === sftp) (client as any)._sftp = undefined; });
       }
 
-      fn(sftp).finally(() => {
-        clearTimeout(timer);
-      }).then(resolve, reject);
+      runWithChannel(sftp);
     });
   });
 }
@@ -404,41 +442,83 @@ export async function handleDownloadFile(args: SshFileDownloadArgs) {
 
 // --- List ---
 
-export async function handleListDir(args: SshFileListArgs) {
-  const result = await resolveClient(args, (client) =>
+export interface SftpListEntry {
+  name: string;
+  type: "dir" | "symlink" | "file";
+  size: number;
+  mtime: number;
+  perms: string;
+  linkTarget?: string;
+}
+
+export async function listDirEntries(args: SshFileListArgs): Promise<SftpListEntry[]> {
+  return await resolveClient(args, (client) =>
     withSftp(client, args.timeout ?? 30000, async (sftp) => {
-      // 1. readdir to get file list
-      console.time('readdir');
       const list = await new Promise<any[]>((resolve, reject) => {
         sftp.readdir(args.path, (err, entries) => err ? reject(err) : resolve(entries));
       });
-      console.timeEnd('readdir');
 
-      // 2. Build text lines directly (extract symlink targets from longname to avoid RTT)
-      const lines = list.map(item => {
-        const type = item.attrs.isDirectory() ? "d" : item.attrs.isSymbolicLink() ? "l" : "-";
-        const perms = modeToString(item.attrs.mode);
-        const size = item.attrs.size.toString().padStart(10);
-        const mtime = new Date(item.attrs.mtime * 1000).toISOString().replace("T", " ").substring(0, 19);
-        
-        let link = "";
-        if (item.attrs.isSymbolicLink()) {
+      return list.map(item => {
+        const isDir = typeof item.attrs?.isDirectory === "function" && item.attrs.isDirectory();
+        const isSymlink = typeof item.attrs?.isSymbolicLink === "function" && item.attrs.isSymbolicLink();
+        const perms = modeToString(item.attrs?.mode ?? 0);
+        const size = Number(item.attrs?.size ?? 0);
+        const mtime = Number(item.attrs?.mtime ?? 0);
+
+        let linkTarget: string | undefined;
+        if (isSymlink) {
           const arrowIdx = item.longname?.indexOf(" -> ");
-          if (arrowIdx !== -1 && item.longname) {
-            link = ` -> ${item.longname.substring(arrowIdx + 4)}`;
+          if (arrowIdx !== undefined && arrowIdx !== -1 && item.longname) {
+            linkTarget = item.longname.substring(arrowIdx + 4);
           }
         }
-        
-        return `${type}${perms} ${size} ${mtime} ${item.filename}${link}`;
-      });
-      return lines.join("\n");
-    })
-  ) as string;
 
-  return { content: [{ type: "text" as const, text: result }] };
+        return {
+          name: item.filename,
+          type: isDir ? "dir" : isSymlink ? "symlink" : "file",
+          size: Number.isFinite(size) ? size : 0,
+          mtime: Number.isFinite(mtime) ? mtime : 0,
+          perms,
+          ...(linkTarget !== undefined ? { linkTarget } : {}),
+        } satisfies SftpListEntry;
+      });
+    })
+  ) as SftpListEntry[];
+}
+
+export async function handleListDir(args: SshFileListArgs) {
+  const entries = await listDirEntries(args);
+  const lines = entries.map(entry => {
+    const typeChar = entry.type === "dir" ? "d" : entry.type === "symlink" ? "l" : "-";
+    const size = entry.size.toString().padStart(10);
+    const mtime = new Date(entry.mtime * 1000).toISOString().replace("T", " ").substring(0, 19);
+    const link = entry.linkTarget !== undefined ? ` -> ${entry.linkTarget}` : "";
+    return `${typeChar}${entry.perms} ${size} ${mtime} ${entry.name}${link}`;
+  });
+
+  return { content: [{ type: "text" as const, text: lines.join("\n") }] };
 }
 
 // --- Delete ---
+
+function sftpLstatOrStat(
+  sftp: import("ssh2").SFTPWrapper,
+  targetPath: string,
+): Promise<import("ssh2").Stats | null> {
+  const statFn = typeof sftp.lstat === "function"
+    ? sftp.lstat.bind(sftp)
+    : typeof sftp.stat === "function"
+      ? sftp.stat.bind(sftp)
+      : null;
+  if (!statFn) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    statFn(targetPath, (err, st) => resolve(err ? null : st));
+  });
+}
+
+function isSymbolicLinkStats(stats: import("ssh2").Stats | null | undefined): boolean {
+  return Boolean(stats && typeof stats.isSymbolicLink === "function" && stats.isSymbolicLink());
+}
 
 export async function handleDelete(args: SshFileDeleteArgs) {
   await resolveClient(args, (client) =>
@@ -447,22 +527,18 @@ export async function handleDelete(args: SshFileDeleteArgs) {
         return sftpDeleteRecursive(sftp, args.path);
       }
 
-      // Check whether target is a directory or file
-      if (typeof sftp.stat === "function") {
-        const stats = await new Promise<import("ssh2").Stats | null>((res) => {
-          sftp.stat(args.path, (err, st) => res(err ? null : st));
-        });
-        if (stats && typeof stats.isDirectory === "function" && stats.isDirectory()) {
-          return new Promise<void>((resolve, reject) => {
-            sftp.rmdir(args.path, (err) => {
-              if (err) {
-                reject(new Error(`Cannot delete directory '${args.path}' (${err.message}). If it contains files, pass recursive=true to delete.`));
-              } else {
-                resolve();
-              }
-            });
+      // Use lstat so symlinks to directories are unlinked rather than treated as directories
+      const stats = await sftpLstatOrStat(sftp, args.path);
+      if (stats && !isSymbolicLinkStats(stats) && typeof stats.isDirectory === "function" && stats.isDirectory()) {
+        return new Promise<void>((resolve, reject) => {
+          sftp.rmdir(args.path, (err) => {
+            if (err) {
+              reject(new Error(`Cannot delete directory '${args.path}' (${err.message}). If it contains files, pass recursive=true to delete.`));
+            } else {
+              resolve();
+            }
           });
-        }
+        });
       }
 
       return new Promise<void>((resolve, reject) => {
@@ -483,13 +559,15 @@ export async function handleDelete(args: SshFileDeleteArgs) {
 }
 
 function sftpDeleteRecursive(sftp: import("ssh2").SFTPWrapper, targetPath: string): Promise<void> {
+  const statFn = typeof sftp.lstat === "function" ? sftp.lstat.bind(sftp) : sftp.stat.bind(sftp);
   return new Promise((resolve, reject) => {
-    sftp.stat(targetPath, (statErr, stat) => {
+    statFn(targetPath, (statErr, stat) => {
       if (statErr) {
         reject(statErr);
         return;
       }
-      if (!stat.isDirectory()) {
+      // Never follow symlinks when deleting recursively; unlink the symlink itself.
+      if (isSymbolicLinkStats(stat) || !stat.isDirectory()) {
         sftp.unlink(targetPath, (unlinkErr) => unlinkErr ? reject(unlinkErr) : resolve());
         return;
       }
@@ -500,7 +578,7 @@ function sftpDeleteRecursive(sftp: import("ssh2").SFTPWrapper, targetPath: strin
         }
         try {
           for (const item of list) {
-            await sftpDeleteRecursive(sftp, `${targetPath}/${item.filename}`);
+            await sftpDeleteRecursive(sftp, path.posix.join(targetPath, item.filename));
           }
           sftp.rmdir(targetPath, (rmErr) => rmErr ? reject(rmErr) : resolve());
         } catch (err) {
@@ -544,8 +622,9 @@ function sftpMkdir(sftp: import("ssh2").SFTPWrapper, path: string, parents: bool
     });
   }
 
-  const parts = path.replace(/\/$/, "").split("/").filter(Boolean);
-  let current = path.startsWith("/") ? "" : "";
+  const isAbsolute = path.startsWith("/");
+  const parts = path.replace(/\/+$/, "").split("/").filter(Boolean);
+  let current = "";
 
   return new Promise((resolve, reject) => {
     let idx = 0;
@@ -553,7 +632,8 @@ function sftpMkdir(sftp: import("ssh2").SFTPWrapper, path: string, parents: bool
       if (idx >= parts.length) {
         return resolve();
       }
-      current += `/${parts[idx++]}`;
+      const segment = parts[idx++];
+      current = current ? `${current}/${segment}` : (isAbsolute ? `/${segment}` : segment);
 
       // 1. If sftp.stat is available, check if directory exists
       if (typeof sftp.stat === "function") {

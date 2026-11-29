@@ -61,7 +61,73 @@ function isAllowedOrigin(origin: string | undefined): boolean {
   }
 }
 
-let SERVER_VERSION = "2.1.2";
+class RequestBodyError extends Error {
+  constructor(message: string, public readonly statusCode: number) {
+    super(message);
+    this.name = "RequestBodyError";
+  }
+}
+
+function readJsonBody<T = any>(req: http.IncomingMessage, maxBytes = 1024 * 1024): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+    let settled = false;
+
+    const cleanup = () => {
+      req.off("data", onData);
+      req.off("end", onEnd);
+      req.off("error", onError);
+    };
+
+    const fail = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+
+    const onData = (chunk: Buffer | string) => {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      totalBytes += buf.length;
+      if (totalBytes > maxBytes) {
+        req.resume();
+        fail(new RequestBodyError(`Request body exceeds ${maxBytes} bytes limit`, 413));
+        return;
+      }
+      chunks.push(buf);
+    };
+
+    const onEnd = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      try {
+        const raw = Buffer.concat(chunks).toString("utf-8");
+        resolve(JSON.parse(raw) as T);
+      } catch {
+        reject(new RequestBodyError("Invalid JSON request body", 400));
+      }
+    };
+
+    const onError = (err: Error) => fail(err);
+
+    req.on("data", onData);
+    req.on("end", onEnd);
+    req.on("error", onError);
+  });
+}
+
+function sanitizeUploadFilename(rawFilename: string | undefined): string {
+  const normalized = (rawFilename || "").replace(/\\/g, "/");
+  const base = path.posix.basename(normalized).trim();
+  if (!base || base === "." || base === "..") {
+    return "upload.bin";
+  }
+  return base;
+}
+
+let SERVER_VERSION = "2.5.15";
 try {
   const pkgPath = path.join(__dirname, "..", "package.json");
   const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8"));
@@ -156,43 +222,33 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
     }
 
     if (url.pathname === "/api/desktop/mcp-state" && req.method === "POST") {
-      let body = "";
-      req.on("data", chunk => {
-        if (body.length < 16 * 1024) body += chunk;
-      });
-      req.on("end", () => {
-        try {
-          const payload = JSON.parse(body) as { enabled?: unknown };
-          if (typeof payload.enabled !== "boolean") throw new Error("enabled must be a boolean");
-          mcpAccessEnabled = payload.enabled;
-          res.writeHead(200, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ enabled: mcpAccessEnabled }));
-        } catch (error) {
-          const message = error instanceof Error ? error.message : "Invalid request";
-          res.writeHead(400, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ error: message }));
-        }
-      });
+      try {
+        const payload = await readJsonBody<{ enabled?: unknown }>(req, 16 * 1024);
+        if (typeof payload.enabled !== "boolean") throw new RequestBodyError("enabled must be a boolean", 400);
+        mcpAccessEnabled = payload.enabled;
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ enabled: mcpAccessEnabled }));
+      } catch (error) {
+        const status = error instanceof RequestBodyError ? error.statusCode : 400;
+        const message = error instanceof Error ? error.message : "Invalid request";
+        res.writeHead(status, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: message }));
+      }
       return;
     }
 
     if (url.pathname === "/api/desktop/proxy-config" && req.method === "POST") {
-      let body = "";
-      req.on("data", chunk => {
-        if (body.length < 32 * 1024) body += chunk;
-      });
-      req.on("end", () => {
-        try {
-          const payload = JSON.parse(body);
-          setGlobalProxyConfig(payload);
-          res.writeHead(200, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ ok: true }));
-        } catch (error) {
-          const message = error instanceof Error ? error.message : "Invalid request";
-          res.writeHead(400, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ error: message }));
-        }
-      });
+      try {
+        const payload = await readJsonBody(req, 32 * 1024);
+        setGlobalProxyConfig(payload);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true }));
+      } catch (error) {
+        const status = error instanceof RequestBodyError ? error.statusCode : 400;
+        const message = error instanceof Error ? error.message : "Invalid request";
+        res.writeHead(status, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: message }));
+      }
       return;
     }
 
@@ -242,20 +298,17 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
 
     // ======== MCP Proxy Routes ========
     if (url.pathname === "/api/mcp/tool" && req.method === "POST") {
-      let body = "";
-      req.on("data", chunk => { body += chunk; });
-      req.on("end", async () => {
-        try {
-          const { name, args } = JSON.parse(body);
-          const { handleMcpToolCall } = await import("./handlers/mcp.js");
-          const result = await handleMcpToolCall(name, args, currentPort);
-          res.writeHead(200, { "Content-Type": "application/json" });
-          res.end(JSON.stringify(result));
-        } catch (err: any) {
-          res.writeHead(500, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ isError: true, error: err.message }));
-        }
-      });
+      try {
+        const { name, args } = await readJsonBody<{ name: string; args: any }>(req, 2 * 1024 * 1024);
+        const { handleMcpToolCall } = await import("./handlers/mcp.js");
+        const result = await handleMcpToolCall(name, args, currentPort);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(result));
+      } catch (err: any) {
+        const status = err instanceof RequestBodyError ? err.statusCode : 500;
+        res.writeHead(status, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ isError: true, error: err.message }));
+      }
       return;
     }
 
@@ -305,28 +358,25 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
     }
 
     if (url.pathname === "/api/sessions" && req.method === "POST") {
-      let body = "";
-      req.on("data", chunk => { body += chunk; });
-      req.on("end", async () => {
-        try {
-          const creds = JSON.parse(body);
-          const { createSession } = await import("./session.js");
-          const session = await createSession(creds, creds.name);
-          res.writeHead(200, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({
-            id: session.id,
-            label: session.label,
-            host: session.host,
-            port: session.port,
-            username: session.username,
-            proxyEnabled: session.proxyEnabled,
-            proxyUrl: session.proxyUrl,
-          }));
-        } catch (err: any) {
-          res.writeHead(400, { "Content-Type": "text/plain" });
-          res.end(`Error: ${err.message}`);
-        }
-      });
+      try {
+        const creds = await readJsonBody<any>(req, 256 * 1024);
+        const { createSession } = await import("./session.js");
+        const session = await createSession(creds, creds.name);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({
+          id: session.id,
+          label: session.label,
+          host: session.host,
+          port: session.port,
+          username: session.username,
+          proxyEnabled: session.proxyEnabled,
+          proxyUrl: session.proxyUrl,
+        }));
+      } catch (err: any) {
+        const status = err instanceof RequestBodyError ? err.statusCode : 400;
+        res.writeHead(status, { "Content-Type": "text/plain" });
+        res.end(`Error: ${err.message}`);
+      }
       return;
     }
 
@@ -335,28 +385,25 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
     const sessionUpdateMatch = url.pathname.match(/^\/api\/sessions\/([^\/]+)$/);
     if (sessionUpdateMatch && req.method === "PUT") {
       const sessionId = sessionUpdateMatch[1];
-      let body = "";
-      req.on("data", chunk => { body += chunk; });
-      req.on("end", async () => {
-        try {
-          const creds = JSON.parse(body);
-          const { updateSession } = await import("./session.js");
-          const session = await updateSession(sessionId, creds, creds.name);
-          res.writeHead(200, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({
-            id: session.id,
-            label: session.label,
-            host: session.host,
-            port: session.port,
-            username: session.username,
-            proxyEnabled: session.proxyEnabled,
-            proxyUrl: session.proxyUrl,
-          }));
-        } catch (err: any) {
-          res.writeHead(400, { "Content-Type": "text/plain" });
-          res.end(`Error: ${err.message}`);
-        }
-      });
+      try {
+        const creds = await readJsonBody<any>(req, 256 * 1024);
+        const { updateSession } = await import("./session.js");
+        const session = await updateSession(sessionId, creds, creds.name);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({
+          id: session.id,
+          label: session.label,
+          host: session.host,
+          port: session.port,
+          username: session.username,
+          proxyEnabled: session.proxyEnabled,
+          proxyUrl: session.proxyUrl,
+        }));
+      } catch (err: any) {
+        const status = err instanceof RequestBodyError ? err.statusCode : 400;
+        res.writeHead(status, { "Content-Type": "text/plain" });
+        res.end(`Error: ${err.message}`);
+      }
       return;
     }
 
@@ -440,45 +487,17 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
     const sftpListMatch = url.pathname.match(/^\/api\/sessions\/([^\/]+)\/sftp\/list$/);
     if (sftpListMatch && req.method === "GET") {
       const sessionId = sftpListMatch[1];
-      const path = url.searchParams.get("path") || "/";
+      const targetPath = url.searchParams.get("path") || "/";
       try {
-        const { handleListDir } = await import("./handlers/sftp.js");
-        const result = await handleListDir({ sessionId, path });
-        
-        if ((result as any).isError) {
-          res.writeHead(400, { "Content-Type": "application/json" });
-          res.end(JSON.stringify(result));
-          return;
-        }
-        
-        const lines = result.content[0].text.split("\n").filter(Boolean);
-        const filesList = lines.map(line => {
-          const isDir = line.startsWith("d");
-          const isSymlink = line.startsWith("l");
-          const rest = line.substring(11).trim();
-          const cols = rest.split(/\s+/);
-          const size = parseInt(cols[0], 10);
-          const dateStr = `${cols[1]} ${cols[2]}`;
-          const fullName = cols.slice(3).join(" ");
-          
-          let name = fullName;
-          let linkTarget: string | undefined;
-          if (isSymlink) {
-            const arrowIdx = fullName.indexOf(" -> ");
-            if (arrowIdx !== -1) {
-              name = fullName.substring(0, arrowIdx);
-              linkTarget = fullName.substring(arrowIdx + 4);
-            }
-          }
-          
-          return {
-            name,
-            type: isDir ? "dir" : isSymlink ? "symlink" : "file",
-            size: isNaN(size) ? 0 : size,
-            mtime: Math.floor(new Date(dateStr).getTime() / 1000) || 0,
-            ...(linkTarget !== undefined ? { linkTarget } : {}),
-          };
-        });
+        const { listDirEntries } = await import("./handlers/sftp.js");
+        const entries = await listDirEntries({ sessionId, path: targetPath });
+        const filesList = entries.map(entry => ({
+          name: entry.name,
+          type: entry.type,
+          size: entry.size,
+          mtime: entry.mtime,
+          ...(entry.linkTarget !== undefined ? { linkTarget: entry.linkTarget } : {}),
+        }));
 
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ content: [{ type: "text", text: JSON.stringify(filesList) }] }));
@@ -510,20 +529,17 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
     const sftpRenameMatch = url.pathname.match(/^\/api\/sessions\/([^\/]+)\/sftp\/rename$/);
     if (sftpRenameMatch && req.method === "POST") {
       const sessionId = sftpRenameMatch[1];
-      let body = "";
-      req.on("data", c => { body += c; });
-      req.on("end", async () => {
-        try {
-          const { oldPath, newPath } = JSON.parse(body);
-          const { handleRename } = await import("./handlers/sftp.js");
-          const result = await handleRename({ sessionId, source: oldPath, dest: newPath }) as any;
-          res.writeHead(result.isError ? 400 : 200, { "Content-Type": "application/json" });
-          res.end(JSON.stringify(result));
-        } catch (err: any) {
-          res.writeHead(500, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ isError: true, error: err.message }));
-        }
-      });
+      try {
+        const { oldPath, newPath } = await readJsonBody<{ oldPath: string; newPath: string }>(req, 64 * 1024);
+        const { handleRename } = await import("./handlers/sftp.js");
+        const result = await handleRename({ sessionId, source: oldPath, dest: newPath }) as any;
+        res.writeHead(result.isError ? 400 : 200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(result));
+      } catch (err: any) {
+        const status = err instanceof RequestBodyError ? err.statusCode : 500;
+        res.writeHead(status, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ isError: true, error: err.message }));
+      }
       return;
     }
 
@@ -531,20 +547,17 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
     const sftpMkdirMatch = url.pathname.match(/^\/api\/sessions\/([^\/]+)\/sftp\/mkdir$/);
     if (sftpMkdirMatch && req.method === "POST") {
       const sessionId = sftpMkdirMatch[1];
-      let body = "";
-      req.on("data", c => { body += c; });
-      req.on("end", async () => {
-        try {
-          const { path: mkPath } = JSON.parse(body);
-          const { handleMkdir } = await import("./handlers/sftp.js");
-          const result = await handleMkdir({ sessionId, path: mkPath }) as any;
-          res.writeHead(result.isError ? 400 : 200, { "Content-Type": "application/json" });
-          res.end(JSON.stringify(result));
-        } catch (err: any) {
-          res.writeHead(500, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ isError: true, error: err.message }));
-        }
-      });
+      try {
+        const { path: mkPath } = await readJsonBody<{ path: string }>(req, 64 * 1024);
+        const { handleMkdir } = await import("./handlers/sftp.js");
+        const result = await handleMkdir({ sessionId, path: mkPath }) as any;
+        res.writeHead(result.isError ? 400 : 200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(result));
+      } catch (err: any) {
+        const status = err instanceof RequestBodyError ? err.statusCode : 500;
+        res.writeHead(status, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ isError: true, error: err.message }));
+      }
       return;
     }
 
@@ -642,7 +655,7 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
 
           try {
             const result = await streamMultipartFile(req, req.headers, (info) => {
-              const originalFilename = info.filename || "upload.bin";
+              const originalFilename = sanitizeUploadFilename(info.filename);
               if (targetQueryPath.endsWith("/")) {
                 finalUploadPath = path.posix.join(targetQueryPath, originalFilename);
               } else {

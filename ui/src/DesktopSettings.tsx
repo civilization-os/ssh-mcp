@@ -43,16 +43,74 @@ function formatBytes(value: number | null): string {
   return `${(value / 1024 ** 2).toFixed(1)} MB`;
 }
 
+const ALLOWED_RELEASE_TAGS = new Set([
+  "p", "br", "ul", "ol", "li", "strong", "b", "em", "i",
+  "code", "pre", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "a", "hr",
+]);
+
+function sanitizeReleaseNotesHtml(rawHtml: string): string {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(rawHtml, "text/html");
+
+  const sanitizeNode = (node: Node): Node | null => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      return doc.createTextNode(node.textContent || "");
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) {
+      return null;
+    }
+
+    const el = node as HTMLElement;
+    const tag = el.tagName.toLowerCase();
+
+    if (tag === "script" || tag === "style" || tag === "iframe" || tag === "object" || tag === "embed" || tag === "svg") {
+      return null;
+    }
+
+    if (!ALLOWED_RELEASE_TAGS.has(tag)) {
+      const fragment = doc.createDocumentFragment();
+      for (const child of Array.from(el.childNodes)) {
+        const cleanChild = sanitizeNode(child);
+        if (cleanChild) fragment.appendChild(cleanChild);
+      }
+      return fragment;
+    }
+
+    const cleanEl = doc.createElement(tag);
+    if (tag === "a") {
+      const href = el.getAttribute("href") || "";
+      try {
+        const parsed = new URL(href, "https://example.invalid");
+        if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+          cleanEl.setAttribute("href", href);
+          cleanEl.setAttribute("target", "_blank");
+          cleanEl.setAttribute("rel", "noopener noreferrer");
+        }
+      } catch {
+        // Ignore invalid URLs
+      }
+    }
+
+    for (const child of Array.from(el.childNodes)) {
+      const cleanChild = sanitizeNode(child);
+      if (cleanChild) cleanEl.appendChild(cleanChild);
+    }
+    return cleanEl;
+  };
+
+  const container = doc.createElement("div");
+  for (const child of Array.from(doc.body.childNodes)) {
+    const cleanChild = sanitizeNode(child);
+    if (cleanChild) container.appendChild(cleanChild);
+  }
+  return container.innerHTML;
+}
+
 function ReleaseNotesView({ notes }: { notes: string }) {
   const isHtml = /<\/?[a-z][\s\S]*>/i.test(notes);
 
   if (isHtml) {
-    const cleanHtml = notes
-      .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, "")
-      .replace(/<iframe[\s\S]*?>[\s\S]*?<\/iframe>/gi, "")
-      .replace(/<style[\s\S]*?>[\s\S]*?<\/style>/gi, "")
-      .replace(/on\w+="[^"]*"/gi, "")
-      .replace(/on\w+='[^']*'/gi, "");
+    const cleanHtml = sanitizeReleaseNotesHtml(notes);
 
     return (
       <div

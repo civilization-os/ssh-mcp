@@ -194,3 +194,28 @@ describe("session lifecycle", () => {
     expect(result).toBe(false);
   });
 });
+
+describe("verifyHostKey (TOFU)", () => {
+  it("trusts on first use and rejects mismatched key on subsequent check", async () => {
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const pathMod = await import("node:path");
+    const tempDir = mkdtempSync(pathMod.join(tmpdir(), "ssh-mcp-known-hosts-"));
+    const prevDataDir = process.env.SSH_MCP_DATA_DIR;
+    process.env.SSH_MCP_DATA_DIR = tempDir;
+    vi.resetModules();
+
+    try {
+      const { verifyHostKey } = await import("./session.js");
+      const uniqueHost = `tofu-test-${Date.now()}.local`;
+      expect(verifyHostKey(uniqueHost, 22, "sha256-first-key")).toBe(true);
+      expect(verifyHostKey(uniqueHost, 22, "sha256-first-key")).toBe(true);
+      expect(verifyHostKey(uniqueHost, 22, "sha256-evil-key")).toBe(false);
+    } finally {
+      if (prevDataDir === undefined) delete process.env.SSH_MCP_DATA_DIR;
+      else process.env.SSH_MCP_DATA_DIR = prevDataDir;
+      vi.resetModules();
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+});

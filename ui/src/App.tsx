@@ -432,7 +432,9 @@ export default function App() {
       sse.addEventListener("shells_changed", () => {
         if (active) fetchData();
       });
-    } catch {}
+    } catch (err) {
+      console.error("Failed to subscribe to server events:", err);
+    }
 
     return () => {
       active = false;
@@ -545,17 +547,11 @@ export default function App() {
     }
   };
 
-  // Auto-select first active shell for selected session if activeShellId is unset or invalid
-  useEffect(() => {
-    if (selectedSessionId && shells.length > 0) {
-      const currentShells = shells.filter(s => s.sessionId === selectedSessionId && !s.closed);
-      if (currentShells.length > 0) {
-        if (!activeShellId || !shells.some(s => s.id === activeShellId && s.sessionId === selectedSessionId)) {
-          setActiveShellId(currentShells[0].id);
-        }
-      }
-    }
-  }, [selectedSessionId, shells, activeShellId]);
+  const currentSessionShells = shells.filter(s => s.sessionId === selectedSessionId && !s.closed);
+  const effectiveActiveShellId =
+    activeShellId && currentSessionShells.some(s => s.id === activeShellId)
+      ? activeShellId
+      : (currentSessionShells[0]?.id ?? "");
 
   // Global ESC key listener for modal closing
   useEffect(() => {
@@ -866,7 +862,7 @@ export default function App() {
                   <div
                     key={sh.id}
                     onClick={() => setActiveShellId(sh.id)}
-                    className={activeShellId === sh.id ? "shell-list-item active" : "shell-list-item"}
+                    className={effectiveActiveShellId === sh.id ? "shell-list-item active" : "shell-list-item"}
                   >
                     <div className="shell-list-main">
                       <div className={sh.closed ? "shell-list-dot closed" : "shell-list-dot"} />
@@ -939,13 +935,13 @@ export default function App() {
               <div style={{ width: secondaryPane ? `${splitWidth}%` : "100%", height: "100%", overflow: "hidden", display: "flex", flexDirection: "column" }}>
                 <div style={{ display: "flex", flexDirection: "column", height: "100%", width: "100%", overflow: "hidden", position: "relative" }}>
                   <div style={{ display: activeTab === "terminal" ? "flex" : "none", flex: 1, height: "100%", width: "100%", overflow: "hidden", flexDirection: "column" }}>
-                    {activeShellId ? (
+                    {effectiveActiveShellId ? (
                       <XtermView
-                        shellId={activeShellId}
-                        key={activeShellId}
+                        shellId={effectiveActiveShellId}
+                        key={effectiveActiveShellId}
                         lang={lang}
                         shells={filteredShells}
-                        activeShellId={activeShellId}
+                        activeShellId={effectiveActiveShellId}
                         onSelectShell={setActiveShellId}
                         onCloseShell={handleCloseShell}
                         onNewShell={handleOpenShell}
@@ -1564,7 +1560,11 @@ function XtermView({
 
   const connectSocket = () => {
     if (socketRef.current) {
-      try { socketRef.current.close(); } catch {}
+      try {
+        socketRef.current.close();
+      } catch (err) {
+        console.debug("WebSocket close ignored:", err);
+      }
     }
     const wsUrl = `${WS_BASE}/ws/shell?shellId=${encodeURIComponent(shellId)}`;
     const socket = new WebSocket(wsUrl);
@@ -1647,7 +1647,32 @@ function XtermView({
     terminalRef.current = term;
     fitAddonRef.current = fitAddon;
 
-    connectSocket();
+    const wsUrl = `${WS_BASE}/ws/shell?shellId=${encodeURIComponent(shellId)}`;
+    const socket = new WebSocket(wsUrl);
+    socketRef.current = socket;
+
+    socket.onopen = () => {
+      setIsSocketConnected(true);
+      socket.send(`\x01RS${term.cols},${term.rows}`);
+    };
+
+    socket.onmessage = (event) => {
+      if (typeof event.data === "string" && event.data === "\x01HB") {
+        setIsHeartbeating(true);
+        if (hbTimeoutRef.current) clearTimeout(hbTimeoutRef.current);
+        hbTimeoutRef.current = setTimeout(() => {
+          setIsHeartbeating(false);
+        }, 1500);
+      } else {
+        term.write(event.data);
+        if (autoScrollRef.current) term.scrollToBottom();
+      }
+    };
+
+    socket.onclose = () => {
+      setIsSocketConnected(false);
+      term.write("\r\n\r\n\x1b[33m[WebSocket connection disconnected]\x1b[0m\r\n");
+    };
 
     term.onData((data) => {
       if (socketRef.current?.readyState === WebSocket.OPEN) {
@@ -1664,21 +1689,23 @@ function XtermView({
     };
     window.addEventListener("resize", handleResize);
 
+    return () => {
+      if (hbTimeoutRef.current) clearTimeout(hbTimeoutRef.current);
+      window.removeEventListener("resize", handleResize);
+      socket.close();
+      term.dispose();
+    };
+  }, [shellId]);
+
+  useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && isMaximized) {
         onToggleMaximize();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
-
-    return () => {
-      if (hbTimeoutRef.current) clearTimeout(hbTimeoutRef.current);
-      window.removeEventListener("resize", handleResize);
-      window.removeEventListener("keydown", handleKeyDown);
-      socketRef.current?.close();
-      term.dispose();
-    };
-  }, [shellId]);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isMaximized, onToggleMaximize]);
 
   useEffect(() => {
     autoScrollRef.current = autoScroll;
@@ -1694,41 +1721,24 @@ function XtermView({
     }
   }, [fontSize]);
 
-  // Context menu: copy selection or paste clipboard
+  useEffect(() => {
+    const frameId = window.requestAnimationFrame(() => {
+      if (!terminalRef.current || !fitAddonRef.current) return;
+      fitAddonRef.current.fit();
+      setTerminalSize({ cols: terminalRef.current.cols, rows: terminalRef.current.rows });
+      if (socketRef.current?.readyState === WebSocket.OPEN) {
+        socketRef.current.send(`\x01RS${terminalRef.current.cols},${terminalRef.current.rows}`);
+      }
+    });
+    return () => window.cancelAnimationFrame(frameId);
+  }, [isMaximized]);
+
+  // Keep the native context menu; terminal users expect browser/OS copy and paste affordances.
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-
-    const handleContextMenu = async (e: MouseEvent) => {
-      e.preventDefault();
-      const term = terminalRef.current;
-      if (!term) return;
-
-      const selection = term.getSelection();
-      if (selection && selection.length > 0) {
-        await navigator.clipboard.writeText(selection);
-        term.clearSelection();
-        setToastMsg(lang === "zh" ? "✓ 已复制选中内容" : "✓ Copied selection");
-        setTimeout(() => setToastMsg(null), 1800);
-      } else {
-        try {
-          const text = await navigator.clipboard.readText();
-          if (text && socketRef.current?.readyState === WebSocket.OPEN) {
-            socketRef.current.send(text);
-            setToastMsg(t("terminalPasted"));
-            setTimeout(() => setToastMsg(null), 1800);
-          }
-        } catch {
-          // ignore permission issue
-        }
-      }
-    };
-
-    container.addEventListener("contextmenu", handleContextMenu);
-    return () => {
-      container.removeEventListener("contextmenu", handleContextMenu);
-    };
-  }, [lang]);
+    // xterm handles copy/paste shortcuts; leave right click to the platform.
+  }, []);
 
   const writeControl = (input: string) => {
     const socket = socketRef.current;
@@ -1741,6 +1751,13 @@ function XtermView({
   const copyTerminalOutput = async () => {
     const term = terminalRef.current;
     if (!term) return;
+    const selection = term.getSelection();
+    if (selection) {
+      await navigator.clipboard.writeText(selection);
+      setToastMsg(lang === "zh" ? "✓ 已复制选中内容" : "✓ Selection copied");
+      setTimeout(() => setToastMsg(null), 1800);
+      return;
+    }
     const buffer = term.buffer.active;
     const lines: string[] = [];
     for (let i = 0; i < buffer.length; i++) {

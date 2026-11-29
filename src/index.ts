@@ -1,5 +1,8 @@
 #!/usr/bin/env node
 
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { WebSocket } from "ws";
@@ -22,8 +25,19 @@ import {
   requireEnabledDesktopRuntime,
 } from "./desktopRuntime.js";
 
+function readPackageVersion(): string {
+  try {
+    const __dirname = path.dirname(fileURLToPath(import.meta.url));
+    const pkgPath = path.join(__dirname, "..", "package.json");
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8")) as { version?: string };
+    return pkg.version || "2.5.15";
+  } catch {
+    return "2.5.15";
+  }
+}
+
 const server = new Server(
-  { name: "ssh-mcp-desktop", version: "2.5.5" },
+  { name: "ssh-mcp-desktop", version: readPackageVersion() },
   {
     capabilities: {
       tools: { listChanged: true },

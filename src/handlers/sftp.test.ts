@@ -344,6 +344,34 @@ describe("handleListDir", () => {
     const { handleListDir } = await import("./sftp.js");
     await expect(handleListDir({ path: "/tmp" })).rejects.toThrow("sftp list failed");
   });
+
+  it("preserves consecutive spaces in filenames via listDirEntries", async () => {
+    vi.doMock("../session.js", () => ({
+      resolveClient: vi.fn((_a: any, fn: (c: any) => Promise<any>) => fn({
+        sftp: vi.fn((cb: Function) => cb(null, makeSftp({
+          readdir: (_p: string, cb2: Function) => cb2(null, [
+            {
+              filename: "my  spaced   file.txt",
+              longname: "-rw-r--r-- 1 root root 42 Nov 29 10:00 my  spaced   file.txt",
+              attrs: {
+                mode: 0o100644,
+                size: 42,
+                mtime: 1700000000,
+                isDirectory: () => false,
+                isSymbolicLink: () => false,
+              },
+            },
+          ]),
+        }))),
+      })),
+    }));
+    const { listDirEntries } = await import("./sftp.js");
+    const entries = await listDirEntries({ path: "/tmp" });
+    expect(entries).toHaveLength(1);
+    expect(entries[0].name).toBe("my  spaced   file.txt");
+    expect(entries[0].type).toBe("file");
+    expect(entries[0].size).toBe(42);
+  });
 });
 
 describe("handleDelete", () => {
@@ -377,6 +405,41 @@ describe("handleDelete", () => {
     expect(rmdir).toHaveBeenCalledWith("/tmp/empty_dir", expect.any(Function));
     expect(result.content[0].text).toContain("Deleted");
   });
+
+  it("unlinks symlink without recursing into symlink target on recursive delete", async () => {
+    const unlink = vi.fn((_p: string, cb: Function) => cb(null));
+    const readdir = vi.fn((target: string, cb: Function) => {
+      if (target === "/tmp/root") {
+        cb(null, [{ filename: "escape-link" }]);
+        return;
+      }
+      cb(new Error("Should not recurse into symlink target"));
+    });
+    const rmdir = vi.fn((_p: string, cb: Function) => cb(null));
+
+    vi.doMock("../session.js", () => ({
+      resolveClient: vi.fn((_a: any, fn: (c: any) => Promise<any>) => fn({
+        sftp: vi.fn((cb: Function) => cb(null, makeSftp({
+          lstat: (target: string, cb2: Function) => {
+            if (target === "/tmp/root") {
+              cb2(null, { isDirectory: () => true, isSymbolicLink: () => false });
+            } else {
+              cb2(null, { isDirectory: () => true, isSymbolicLink: () => true });
+            }
+          },
+          readdir,
+          unlink,
+          rmdir,
+        }))),
+      })),
+    }));
+
+    const { handleDelete } = await import("./sftp.js");
+    await handleDelete({ path: "/tmp/root", recursive: true });
+    expect(unlink).toHaveBeenCalledWith("/tmp/root/escape-link", expect.any(Function));
+    expect(readdir).toHaveBeenCalledTimes(1);
+    expect(rmdir).toHaveBeenCalledWith("/tmp/root", expect.any(Function));
+  });
 });
 
 describe("handleRename", () => {
@@ -408,6 +471,23 @@ describe("handleMkdir", () => {
     const { handleMkdir } = await import("./sftp.js");
     const result = await handleMkdir({ path: "/new/dir" }) as any;
     expect(result.content[0].text).toContain("Directory created");
+  });
+
+  it("preserves relative path when creating parent directories", async () => {
+    const created: string[] = [];
+    vi.doMock("../session.js", () => ({
+      resolveClient: vi.fn((_a: any, fn: (c: any) => Promise<any>) => fn({
+        sftp: vi.fn((cb: Function) => cb(null, makeSftp({
+          mkdir: (p: string, cb2: Function) => {
+            created.push(p);
+            cb2(null);
+          },
+        }))),
+      })),
+    }));
+    const { handleMkdir } = await import("./sftp.js");
+    await handleMkdir({ path: "rel/sub/dir", parents: true });
+    expect(created).toEqual(["rel", "rel/sub", "rel/sub/dir"]);
   });
 });
 

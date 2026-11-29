@@ -86,6 +86,23 @@ describe("handleDiskUsage", () => {
     const result = await handleDiskUsage({ path: "/var" }) as any;
     expect(result.isError).toBeFalsy();
   });
+
+  it("escapes shell metacharacters in path", async () => {
+    let executedCmd = "";
+    vi.doMock("../session.js", () => ({
+      resolveClient: vi.fn((_args: any, fn: (client: any) => Promise<any>) => fn({
+        exec: vi.fn((cmd: string, cb: Function) => {
+          executedCmd = cmd;
+          const channel: any = { on: vi.fn((evt: string, h: Function) => { if (evt === "close") h(); }), stderr: { on: vi.fn() } };
+          cb(null, channel);
+        }),
+      })),
+    }));
+
+    const { handleDiskUsage } = await import("./system.js");
+    await handleDiskUsage({ path: "/var/it's; rm -rf /" });
+    expect(executedCmd).toContain("df -h '/var/it'\\''s; rm -rf /'");
+  });
 });
 
 describe("handleProcInfo", () => {
@@ -96,6 +113,10 @@ describe("handleProcInfo", () => {
     const result = await handleProcInfo({ pid: "invalid" as any }) as any;
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toContain("Invalid PID");
+
+    const floatResult = await handleProcInfo({ pid: 1.5 }) as any;
+    expect(floatResult.isError).toBe(true);
+    expect(floatResult.content[0].text).toContain("Invalid PID");
   });
 
   it("parses linux proc info and detects systemd service", async () => {
