@@ -127,7 +127,7 @@ function sanitizeUploadFilename(rawFilename: string | undefined): string {
   return base;
 }
 
-let SERVER_VERSION = "2.5.15";
+let SERVER_VERSION = "2.5.16";
 try {
   const pkgPath = path.join(__dirname, "..", "package.json");
   const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8"));
