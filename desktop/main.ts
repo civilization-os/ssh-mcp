@@ -544,10 +544,11 @@ async function prepareForShutdown(reason: string): Promise<boolean> {
   shuttingDown = true;
   console.log(`[desktop] Full shutdown requested (${reason})`);
 
+  // Keep persisted settings.mcpEnabled intact so the next launch remembers the user's choice,
+  // while immediately disabling live runtime access during shutdown.
   mcpEnabled = false;
   broadcastDesktopState();
   try { await updateCoreMcpState(false); } catch {}
-  try { persistSettings(); } catch {}
   try { persistRuntimeState(); } catch {}
 
   await stopCoreProcess();

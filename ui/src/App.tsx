@@ -17,7 +17,7 @@ import { McpSetupControl } from "./McpSetup";
 
 gsap.registerPlugin(useGSAP);
 import {
-  Activity, ChevronLeft, ChevronRight, FileText, Pencil, Plus, Server,
+  Activity, ChevronLeft, ChevronRight, FileText, Pencil, Plus, Server, Search,
   ShieldCheck, TerminalSquare, Trash2, Key, Lock, X, Check, Copy,
   RotateCcw, Maximize2, Minimize2, Sparkles, CornerDownLeft, Globe
 } from "lucide-react";
@@ -295,6 +295,9 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [terminalMaximized, setTerminalMaximized] = useState(false);
   const [tabCustomNames, setTabCustomNames] = useState<Record<string, string>>({});
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [commandQuery, setCommandQuery] = useState("");
+  const [commandIndex, setCommandIndex] = useState(0);
   
   // Navigation Tabs
   const [activeTab, setActiveTab] = useState<"terminal" | "sftp" | "monitor">("terminal");
@@ -553,10 +556,25 @@ export default function App() {
       ? activeShellId
       : (currentSessionShells[0]?.id ?? "");
 
-  // Global ESC key listener for modal closing
+  // Global keyboard shortcuts: Ctrl+K / Cmd+K for Command Palette, Escape for modals
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCommandPaletteOpen(prev => {
+          if (!prev) {
+            setCommandQuery("");
+            setCommandIndex(0);
+          }
+          return !prev;
+        });
+        return;
+      }
       if (e.key === "Escape") {
+        if (commandPaletteOpen) {
+          setCommandPaletteOpen(false);
+          return;
+        }
         if (showCreateModal) {
           setShowCreateModal(false);
           resetSessionForm();
@@ -568,7 +586,7 @@ export default function App() {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [showCreateModal, confirmTarget]);
+  }, [commandPaletteOpen, showCreateModal, confirmTarget]);
 
   const splitContainerRef = useRef<HTMLDivElement>(null);
 
@@ -613,19 +631,19 @@ export default function App() {
       <div 
         className={`command-rail ${sidebarCollapsed ? "is-collapsed" : ""}`}
         style={{ 
-          width: sidebarCollapsed ? "68px" : "300px", 
-          minWidth: sidebarCollapsed ? "68px" : "300px", 
+          width: sidebarCollapsed ? "68px" : "252px", 
+          minWidth: sidebarCollapsed ? "68px" : "252px", 
           display: "flex", 
           flexDirection: "column", 
           height: "100%", 
           overflow: "hidden",
-          transition: "all 0.3s cubic-bezier(0.4, 0, 0.2, 1)"
+          transition: "all 0.25s cubic-bezier(0.4, 0, 0.2, 1)"
         }}
       >
         
         {/* Title Bar / Collapse Button */}
         <div className="command-rail-brand" style={{
-          padding: sidebarCollapsed ? "12px 0" : "12px 16px",
+          padding: sidebarCollapsed ? "12px 0" : "12px 14px",
           display: "flex", 
           alignItems: "center", 
           justifyContent: "center",
@@ -697,6 +715,27 @@ export default function App() {
         <McpSetupControl collapsed={sidebarCollapsed} lang={lang} />
         <DesktopSettingsControl collapsed={sidebarCollapsed} lang={lang} />
 
+        {/* Quick Command Palette Trigger */}
+        {!sidebarCollapsed && (
+          <div style={{ padding: "6px 12px 2px" }}>
+            <button
+              type="button"
+              className="cmd-palette-trigger"
+              onClick={() => {
+                setCommandQuery("");
+                setCommandIndex(0);
+                setCommandPaletteOpen(true);
+              }}
+            >
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "7px", minWidth: 0 }}>
+                <Search size={13} />
+                <span>{t("cmdPaletteTitle")}</span>
+              </span>
+              <kbd>{t("cmdPaletteShortcut")}</kbd>
+            </button>
+          </div>
+        )}
+
         {/* Tab Selection - Upgraded */}
         {selectedSessionId && (
           <div className="rail-navigation" style={{
@@ -726,7 +765,7 @@ export default function App() {
                     display: "flex",
                     alignItems: "center",
                     padding: "8px 12px",
-                    width: sidebarCollapsed ? "40px" : "260px",
+                    width: sidebarCollapsed ? "40px" : "220px",
                     height: "36px",
                     borderRadius: "6px",
                     cursor: "pointer",
@@ -786,11 +825,11 @@ export default function App() {
           flex: 1, 
           overflow: "hidden", 
           opacity: sidebarCollapsed ? 0 : 1,
-          width: sidebarCollapsed ? "0px" : "300px",
-          transition: "all 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
+          width: sidebarCollapsed ? "0px" : "252px",
+          transition: "all 0.25s cubic-bezier(0.4, 0, 0.2, 1)",
           pointerEvents: sidebarCollapsed ? "none" : "auto"
         }}>
-          <div ref={sessionsListRef} className="rail-scroll" style={{ width: "300px", padding: "16px 12px", height: "100%", overflowY: "auto", boxSizing: "border-box" }}>
+          <div ref={sessionsListRef} className="rail-scroll" style={{ width: "252px", padding: "14px 10px", height: "100%", overflowY: "auto", boxSizing: "border-box" }}>
           <div className="rail-section-heading">
             <div>
               {t("sessionsTitle")} ({sessions.length})
@@ -832,56 +871,6 @@ export default function App() {
                 onDelete={() => setConfirmTarget({ id: sess.id, label: sess.label })}
               />
             ))
-          )}
-
-          {/* Terminals list when Terminal Tab is active */}
-          {selectedSessionId && activeTab === "terminal" && (
-            <div className="rail-terminal-section">
-              <div className="rail-section-heading">
-                <div>
-                  {t("terminalsTitle")}
-                </div>
-                <button
-                  className="rail-new-shell"
-                  onClick={handleOpenShell}
-                  style={{
-                    padding: "4px 8px",
-                    fontSize: "11px",
-                  }}
-                >
-                  {t("newBtn")}
-                </button>
-              </div>
-
-              {filteredShells.length === 0 ? (
-                <div className="rail-empty-state is-compact">
-                  {t("noTerminals")}
-                </div>
-              ) : (
-                filteredShells.map((sh) => (
-                  <div
-                    key={sh.id}
-                    onClick={() => setActiveShellId(sh.id)}
-                    className={effectiveActiveShellId === sh.id ? "shell-list-item active" : "shell-list-item"}
-                  >
-                    <div className="shell-list-main">
-                      <div className={sh.closed ? "shell-list-dot closed" : "shell-list-dot"} />
-                      <div className="shell-list-text">
-                        <span>{t("terminalShell")} {sh.id.substring(3, 13)}</span>
-                        <small>{t("terminalAge")}: {sh.age}s{sh.keepAlive ? " - " + t("terminalKeepAlive") : ""}</small>
-                      </div>
-                    </div>
-                    <button
-                      onClick={(e) => { e.stopPropagation(); handleCloseShell(sh.id); }}
-                      title={lang === "zh" ? "关闭此终端" : "Close terminal"}
-                      className="shadcn-btn shadcn-btn-ghost shell-close-btn"
-                    >
-                      <X size={12} />
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
           )}
 
           {/* Version Footer inside scrollable area */}
@@ -999,7 +988,7 @@ export default function App() {
                   </div>
                   <div style={{ width: `calc(${100 - splitWidth}% - 4px)`, height: "100%", overflow: "hidden" }}>
                     {secondaryPane.type === "editor" && (
-                      <EditorView sessionId={selectedSessionId} filePath={secondaryPane.filePath || ""} onClose={() => setSecondaryPane(null)} />
+                      <EditorView sessionId={selectedSessionId} filePath={secondaryPane.filePath || ""} lang={lang} onClose={() => setSecondaryPane(null)} />
                     )}
                     {secondaryPane.type === "monitor" && (
                       <MonitorView sessionId={selectedSessionId} lang={lang} />
@@ -1390,6 +1379,154 @@ export default function App() {
             </motion.form>
           </motion.div>
         )}
+      </AnimatePresence>
+
+      {/* Command Palette (Ctrl+K) */}
+      <AnimatePresence>
+        {commandPaletteOpen && (() => {
+          const allCommands = [
+            ...sessions.map(sess => ({
+              id: `session:${sess.id}`,
+              label: sess.label,
+              meta: `${sess.username}@${sess.host}:${sess.port}`,
+              icon: <Server size={14} style={{ color: sess.connected ? "#2dd4bf" : "#64748b" }} />,
+              run: () => {
+                setSelectedSessionId(sess.id);
+                setActiveTab("terminal");
+              },
+            })),
+            ...(selectedSessionId ? [
+              {
+                id: "view:terminal",
+                label: t("tabTerminal"),
+                meta: lang === "zh" ? "切换视图" : "Switch view",
+                icon: <TerminalSquare size={14} />,
+                run: () => setActiveTab("terminal"),
+              },
+              {
+                id: "view:sftp",
+                label: t("tabSftp"),
+                meta: lang === "zh" ? "切换视图" : "Switch view",
+                icon: <FileText size={14} />,
+                run: () => setActiveTab("sftp"),
+              },
+              {
+                id: "view:monitor",
+                label: t("tabMonitor"),
+                meta: lang === "zh" ? "切换视图" : "Switch view",
+                icon: <Activity size={14} />,
+                run: () => setActiveTab("monitor"),
+              },
+              {
+                id: "action:new-shell",
+                label: t("terminalNewTab"),
+                meta: lang === "zh" ? "当前会话" : "Current session",
+                icon: <Plus size={14} />,
+                run: () => {
+                  setActiveTab("terminal");
+                  void handleOpenShell();
+                },
+              },
+            ] : []),
+            {
+              id: "action:new-session",
+              label: t("connectNewSession"),
+              meta: "SSH",
+              icon: <Plus size={14} />,
+              run: () => openCreateModal(),
+            },
+            {
+              id: "action:toggle-lang",
+              label: lang === "zh" ? "Switch to English" : "切换为中文",
+              meta: lang === "zh" ? "语言" : "Language",
+              icon: <Globe size={14} />,
+              run: () => setLang(prev => prev === "zh" ? "en" : "zh"),
+            },
+          ];
+          const q = commandQuery.trim().toLowerCase();
+          const filteredCommands = q
+            ? allCommands.filter(item =>
+                item.label.toLowerCase().includes(q) ||
+                item.meta.toLowerCase().includes(q)
+              )
+            : allCommands;
+          const clampedIndex = Math.min(commandIndex, Math.max(0, filteredCommands.length - 1));
+
+          return (
+            <motion.div
+              className="modal-backdrop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.14 }}
+              onMouseDown={e => {
+                if (e.currentTarget === e.target) setCommandPaletteOpen(false);
+              }}
+            >
+              <motion.div
+                className="cmd-palette-dialog"
+                role="dialog"
+                aria-modal="true"
+                initial={{ opacity: 0, scale: 0.97, y: -10 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.97, y: -8 }}
+                transition={{ duration: 0.15 }}
+              >
+                <div className="cmd-palette-input-row">
+                  <Search size={15} style={{ color: "#64748b", flexShrink: 0 }} />
+                  <input
+                    autoFocus
+                    type="text"
+                    value={commandQuery}
+                    onChange={e => {
+                      setCommandQuery(e.target.value);
+                      setCommandIndex(0);
+                    }}
+                    onKeyDown={e => {
+                      if (e.key === "ArrowDown") {
+                        e.preventDefault();
+                        setCommandIndex(prev => (filteredCommands.length ? (prev + 1) % filteredCommands.length : 0));
+                      } else if (e.key === "ArrowUp") {
+                        e.preventDefault();
+                        setCommandIndex(prev => (filteredCommands.length ? (prev - 1 + filteredCommands.length) % filteredCommands.length : 0));
+                      } else if (e.key === "Enter" && filteredCommands[clampedIndex]) {
+                        e.preventDefault();
+                        filteredCommands[clampedIndex].run();
+                        setCommandPaletteOpen(false);
+                      }
+                    }}
+                    placeholder={t("cmdPalettePlaceholder")}
+                  />
+                  <kbd>ESC</kbd>
+                </div>
+                <div className="cmd-palette-list">
+                  {filteredCommands.length === 0 ? (
+                    <div className="cmd-palette-empty">{t("cmdPaletteEmpty")}</div>
+                  ) : (
+                    filteredCommands.map((item, idx) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={`cmd-palette-item ${idx === clampedIndex ? "is-selected" : ""}`}
+                        onMouseEnter={() => setCommandIndex(idx)}
+                        onClick={() => {
+                          item.run();
+                          setCommandPaletteOpen(false);
+                        }}
+                      >
+                        <span className="cmd-palette-item-left">
+                          {item.icon}
+                          <strong>{item.label}</strong>
+                        </span>
+                        <small>{item.meta}</small>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </motion.div>
+            </motion.div>
+          );
+        })()}
       </AnimatePresence>
       </div>
     </>

@@ -1,16 +1,20 @@
 import { useState, useEffect, useRef } from "react";
 import Editor, { type OnMount } from "@monaco-editor/react";
 import { Save, FileCode, X, Check } from "lucide-react";
+import { translations, type Language } from "./i18n";
 
 interface EditorViewProps {
   sessionId: string;
   filePath: string;
+  lang?: Language;
   onClose: () => void;
 }
 
 const API_BASE = "";
 
-export function EditorView({ sessionId, filePath, onClose }: EditorViewProps) {
+export function EditorView({ sessionId, filePath, lang = "zh", onClose }: EditorViewProps) {
+  const t = (key: keyof typeof translations["en"]): string =>
+    translations[lang][key] || translations["en"][key] || "";
   const [content, setContent] = useState<string>("");
   const [docStats, setDocStats] = useState<{ lines: number; chars: number }>({ lines: 1, chars: 0 });
   const [loading, setLoading] = useState(true);
@@ -49,7 +53,7 @@ export function EditorView({ sessionId, filePath, onClose }: EditorViewProps) {
         setIsDirty(false);
       } catch (error: unknown) {
         if (error instanceof Error && error.name === "AbortError") return;
-        showToast("加载文件失败", "error");
+        showToast(translations[lang].editorLoadFailed, "error");
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
@@ -91,13 +95,13 @@ export function EditorView({ sessionId, filePath, onClose }: EditorViewProps) {
       if (res.ok) {
         initialContentRef.current = value;
         setIsDirty(false);
-        showToast("已保存至服务器", "success");
+        showToast(t("editorSavedToast"), "success");
       } else {
         const data = await res.json().catch(() => null);
         throw new Error(data?.error || `Save failed (${res.status})`);
       }
     } catch {
-      showToast("保存失败", "error");
+      showToast(t("editorSaveFailed"), "error");
     } finally {
       setSaving(false);
     }
@@ -110,9 +114,9 @@ export function EditorView({ sessionId, filePath, onClose }: EditorViewProps) {
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", width: "100%", backgroundColor: "#0e1722", borderLeft: "1px solid #1f2d3a", position: "relative" }}>
       {/* Editor Header */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 14px", borderBottom: "1px solid #1f2d3a", background: "#101923" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0 12px", height: "42px", minHeight: "42px", borderBottom: "1px solid #1a2634", background: "#0b111a" }}>
         <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
-          <FileCode size={16} style={{ color: "#38bdf8", flexShrink: 0 }} />
+          <FileCode size={16} style={{ color: "#2dd4bf", flexShrink: 0 }} />
           <div style={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
             <span style={{ fontWeight: 650, fontSize: "13px", color: "#f1f5f9", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
               {fileName}
@@ -130,7 +134,7 @@ export function EditorView({ sessionId, filePath, onClose }: EditorViewProps) {
                 alignItems: "center",
                 gap: "3px"
               }}>
-                ● 未保存
+                ● {t("editorUnsaved")}
               </span>
             ) : (
               <span style={{
@@ -144,7 +148,7 @@ export function EditorView({ sessionId, filePath, onClose }: EditorViewProps) {
                 alignItems: "center",
                 gap: "2px"
               }}>
-                <Check size={10} /> 已同步
+                <Check size={10} /> {t("editorSynced")}
               </span>
             )}
           </div>
@@ -155,8 +159,8 @@ export function EditorView({ sessionId, filePath, onClose }: EditorViewProps) {
 
         {/* Action buttons */}
         <div style={{ display: "flex", alignItems: "center", gap: "8px", flexShrink: 0 }}>
-          <div style={{ fontSize: "11px", color: "#64748b", fontFamily: "monospace", paddingRight: "4px" }}>
-            {linesCount} 行 · {charsCount} 字符
+          <div className="tabular-nums" style={{ fontSize: "11px", color: "#64748b", fontFamily: "monospace", paddingRight: "4px" }}>
+            {linesCount} {t("editorLines")} · {charsCount} {t("editorChars")}
           </div>
           <button
             onClick={handleSave}
@@ -171,16 +175,16 @@ export function EditorView({ sessionId, filePath, onClose }: EditorViewProps) {
               borderColor: isDirty ? "#14b8a6" : "#334155",
               color: isDirty ? "#e6fffa" : "#94a3b8",
             }}
-            title="快捷键: Ctrl+S"
+            title="Ctrl+S"
           >
             <Save size={13} />
-            {saving ? "保存中..." : "保存 (Ctrl+S)"}
+            {saving ? t("editorSaving") : t("editorSaveBtn")}
           </button>
           <button
             onClick={onClose}
             className="shadcn-btn shadcn-btn-ghost"
             style={{ width: "28px", height: "28px", padding: 0, color: "#94a3b8" }}
-            title="关闭编辑器"
+            title={t("editorClose")}
           >
             <X size={15} />
           </button>
@@ -211,7 +215,7 @@ export function EditorView({ sessionId, filePath, onClose }: EditorViewProps) {
         />
         {loading && (
           <div className="editor-loading-overlay">
-            加载远程文件中...
+            {t("editorLoadingRemote")}
           </div>
         )}
       </div>

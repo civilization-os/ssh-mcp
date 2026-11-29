@@ -91,6 +91,7 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
   const [transfers, setTransfers] = useState<TransferItem[]>([]);
   const [isTransfersExpanded, setIsTransfersExpanded] = useState(true);
   const [conflictFiles, setConflictFiles] = useState<{ existing: string[]; pending: globalThis.File[] } | null>(null);
+  const [batchDeleteConfirmCount, setBatchDeleteConfirmCount] = useState<number | null>(null);
 
   const uploadRef = useRef<HTMLInputElement>(null);
   const tableCardRef = useRef<HTMLDivElement>(null);
@@ -226,11 +227,16 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
   };
 
   // Batch delete
-  const handleBatchDelete = async () => {
+  const handleBatchDelete = () => {
     const count = selectedNames.size;
     if (count === 0) return;
-    const confirmMsg = t("sftpConfirmBatchDelete").replace("{count}", String(count));
-    if (!confirm(confirmMsg)) return;
+    setBatchDeleteConfirmCount(count);
+  };
+
+  const executeBatchDelete = async () => {
+    const count = selectedNames.size;
+    setBatchDeleteConfirmCount(null);
+    if (count === 0) return;
 
     setLoading(true);
     let deletedCount = 0;
@@ -1205,6 +1211,67 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
               ))}
             </div>
           )}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* In-app Batch Delete Confirm Dialog */}
+      <AnimatePresence>
+        {batchDeleteConfirmCount !== null && (
+          <motion.div
+            className="modal-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.15 }}
+            onMouseDown={e => {
+              if (e.currentTarget === e.target) setBatchDeleteConfirmCount(null);
+            }}
+          >
+            <motion.div
+              className="shadcn-card confirm-modal-card"
+              role="dialog"
+              aria-modal="true"
+              initial={{ opacity: 0, scale: 0.96, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 6 }}
+              transition={{ duration: 0.16 }}
+              style={{ width: "380px", padding: "22px", background: "#0d1520", border: "1px solid #1e2d3d" }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "10px" }}>
+                <div style={{
+                  width: "32px", height: "32px", borderRadius: "8px",
+                  background: "rgba(239, 68, 68, 0.14)", color: "#f87171",
+                  display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+                }}>
+                  <Trash2 size={16} />
+                </div>
+                <h3 style={{ margin: 0, fontSize: "15px", fontWeight: 600, color: "#f1f5f9" }}>
+                  {t("sftpBatchDelete")}
+                </h3>
+              </div>
+              <p style={{ margin: "0 0 18px 0", fontSize: "13px", color: "#94a3b8", lineHeight: 1.5 }}>
+                {t("sftpConfirmBatchDelete").replace("{count}", String(batchDeleteConfirmCount))}
+              </p>
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
+                <button
+                  type="button"
+                  className="shadcn-btn shadcn-btn-outline"
+                  style={{ height: "32px", padding: "0 14px", fontSize: "12px" }}
+                  onClick={() => setBatchDeleteConfirmCount(null)}
+                >
+                  {t("cancelBtn")}
+                </button>
+                <button
+                  type="button"
+                  className="shadcn-btn shadcn-btn-danger"
+                  style={{ height: "32px", padding: "0 14px", fontSize: "12px" }}
+                  onClick={() => void executeBatchDelete()}
+                >
+                  {t("confirmDeleteBtn")}
+                </button>
+              </div>
+            </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
