@@ -1,5 +1,5 @@
 import { ClientChannel, PseudoTtyOptions } from "ssh2";
-import { getSession } from "../session.js";
+import { getSession, resolveClient, touchSession } from "../session.js";
 import {
   SshShellArgs, SshShellWriteArgs, SshShellReadArgs,
   SshShellResizeArgs, SshShellCloseArgs, ToolResult,
@@ -9,6 +9,15 @@ import { globalEvents } from "../eventBus.js";
 import { semanticDelta, separateInputEcho, TerminalView } from "../terminalView.js";
 
 export const shellEvents = new EventEmitter();
+shellEvents.setMaxListeners(100);
+
+function safeTouchSession(sessionId: string): void {
+  try {
+    if (typeof touchSession === "function") {
+      touchSession(sessionId);
+    }
+  } catch {}
+}
 
 // --- Shell session tracking ---
 
@@ -23,6 +32,7 @@ interface ShellSession {
   wsClients?: Set<any>;
   keepAlive?: boolean;
   heartbeatTimer?: ReturnType<typeof setInterval>;
+  gcTimer?: ReturnType<typeof setTimeout>;
   terminalView: TerminalView;
   semanticBaseline: string[];
   lastInput: string;
@@ -65,7 +75,8 @@ function getProgramOutputSinceWrite(shell: ShellSession): string[] {
 const shells = new Map<string, ShellSession>();
 let shellIdCounter = 0;
 const MAX_BUFFER_SIZE = 10 * 1024 * 1024; // 10MB per shell
-const MAX_SHELLS = 50; // hard limit to prevent resource exhaustion
+const MAX_SHELLS = 50; // hard limit for active shells to prevent resource exhaustion
+const CLOSED_SHELL_TTL_MS = 60 * 1000; // retain closed shell output briefly for final reads, then GC
 
 function generateShellId(): string {
   return `sh_${Date.now()}_${++shellIdCounter}`;
@@ -75,7 +86,6 @@ function appendBuffer(shell: ShellSession, data: Buffer | string) {
   const text = typeof data === "string" ? data : data.toString("utf-8");
   shell.buffer += text;
   if (shell.buffer.length > MAX_BUFFER_SIZE) {
-    const overflow = shell.buffer.length - MAX_BUFFER_SIZE;
     shell.buffer = shell.buffer.slice(-MAX_BUFFER_SIZE);
   }
   shell.parseQueue = shell.parseQueue
@@ -84,6 +94,20 @@ function appendBuffer(shell: ShellSession, data: Buffer | string) {
     .catch(error => {
       console.error(`[shell] Failed to render terminal output for ${shell.id}:`, error);
     });
+}
+
+function scheduleClosedShellCleanup(shell: ShellSession): void {
+  if (shell.gcTimer) return;
+  shell.gcTimer = setTimeout(() => {
+    shell.gcTimer = undefined;
+    if (shells.get(shell.id) === shell && shell.closed) {
+      shell.buffer = "";
+      disposeTerminalWhenFlushed(shell);
+      shells.delete(shell.id);
+      globalEvents.emit("shells_changed");
+    }
+  }, CLOSED_SHELL_TTL_MS);
+  shell.gcTimer.unref?.();
 }
 
 function disposeTerminalWhenFlushed(shell: ShellSession): void {
@@ -197,9 +221,7 @@ export function detachWsFromShell(shellId: string, ws: any) {
 export function writeInputToShell(shellId: string, data: string) {
   const shell = shells.get(shellId);
   if (shell && !shell.closed) {
-    import("../session.js").then(({ touchSession }) => {
-      try { touchSession(shell.sessionId); } catch {}
-    }).catch(() => {});
+    safeTouchSession(shell.sessionId);
     shell.channel.stdin.write(data, "utf-8");
     return true;
   }
@@ -259,7 +281,6 @@ export async function handleShellCreate(args: SshShellArgs) {
   if (!session.client) {
     console.error(`[shell] Session client not connected. Attempting auto-reconnect...`);
     try {
-      const { resolveClient } = await import("../session.js");
       await resolveClient({ sessionId: args.sessionId }, async () => {});
       // Refresh session object reference
       const refreshed = getSession(args.sessionId);
@@ -273,8 +294,12 @@ export async function handleShellCreate(args: SshShellArgs) {
     return { content: [{ type: "text" as const, text: `Error: Session '${args.sessionId}' is disconnected` }], isError: true };
   }
 
-  // Enforce maximum concurrent shells limit
-  if (shells.size >= MAX_SHELLS) {
+  // Enforce maximum concurrent active shells limit (exclude already-closed shells awaiting GC)
+  let activeShellCount = 0;
+  for (const s of shells.values()) {
+    if (!s.closed) activeShellCount++;
+  }
+  if (activeShellCount >= MAX_SHELLS) {
     return { content: [{ type: "text" as const, text: `Error: Too many active shells (max ${MAX_SHELLS}). Close an existing shell first.` }], isError: true };
   }
 
@@ -328,9 +353,7 @@ export async function handleShellCreate(args: SshShellArgs) {
       }
 
       channel.on("data", (data: Buffer) => {
-        import("../session.js").then(({ touchSession }) => {
-          try { touchSession(args.sessionId); } catch {}
-        }).catch(() => {});
+        safeTouchSession(args.sessionId);
         const str = data.toString("utf-8");
         appendBuffer(shell, data);
         shell.wsClients?.forEach(ws => {
@@ -339,9 +362,7 @@ export async function handleShellCreate(args: SshShellArgs) {
       });
 
       channel.stderr.on("data", (data: Buffer) => {
-        import("../session.js").then(({ touchSession }) => {
-          try { touchSession(args.sessionId); } catch {}
-        }).catch(() => {});
+        safeTouchSession(args.sessionId);
         const str = data.toString("utf-8");
         appendBuffer(shell, data);
         shell.wsClients?.forEach(ws => {
@@ -363,6 +384,8 @@ export async function handleShellCreate(args: SshShellArgs) {
           shellEvents.emit("data", shellId);
           shellEvents.emit("close", shellId);
         });
+        scheduleClosedShellCleanup(shell);
+        globalEvents.emit("shells_changed");
       });
 
       channel.on("error", (err: Error) => {
@@ -427,10 +450,7 @@ export function resolveShell(shellId?: string): { shell?: ShellSession; error?: 
 }
 
 async function executeShellRead(shell: ShellSession, args: SshShellReadArgs): Promise<ToolResult> {
-  try {
-    const { touchSession } = await import("../session.js");
-    touchSession(shell.sessionId);
-  } catch {}
+  safeTouchSession(shell.sessionId);
 
   shell.lastUsedAt = Date.now();
 
@@ -522,10 +542,7 @@ export async function handleShellWrite(args: SshShellWriteArgs): Promise<ToolRes
     return error || { content: [{ type: "text" as const, text: "Error: Shell not found" }], isError: true };
   }
 
-  try {
-    const { touchSession } = await import("../session.js");
-    touchSession(shell.sessionId);
-  } catch {}
+  safeTouchSession(shell.sessionId);
 
   shell.lastUsedAt = Date.now();
 
@@ -659,6 +676,10 @@ export async function handleShellClose(args: SshShellCloseArgs): Promise<ToolRes
   if (shell.heartbeatTimer) {
     clearInterval(shell.heartbeatTimer);
   }
+  if (shell.gcTimer) {
+    clearTimeout(shell.gcTimer);
+    shell.gcTimer = undefined;
+  }
   disposeTerminalWhenFlushed(shell);
   shells.delete(shell.id);
   shellEvents.emit("close", shell.id);
@@ -687,6 +708,10 @@ export function closeShellsForSession(sessionId: string): void {
   for (const [shellId, shell] of shells) {
     if (shell.sessionId === sessionId) {
       if (shell.heartbeatTimer) clearInterval(shell.heartbeatTimer);
+      if (shell.gcTimer) {
+        clearTimeout(shell.gcTimer);
+        shell.gcTimer = undefined;
+      }
       if (shell.wsClients) {
         for (const ws of shell.wsClients) {
           try {
@@ -710,6 +735,10 @@ export function closeShellsForSession(sessionId: string): void {
 export function closeAllShells(): void {
   for (const [shellId, shell] of shells) {
     if (shell.heartbeatTimer) clearInterval(shell.heartbeatTimer);
+    if (shell.gcTimer) {
+      clearTimeout(shell.gcTimer);
+      shell.gcTimer = undefined;
+    }
     if (shell.wsClients) {
       for (const ws of shell.wsClients) {
         try { ws.close(1001, "SSH-MCP Desktop is shutting down"); } catch {}

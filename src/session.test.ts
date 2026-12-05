@@ -126,6 +126,49 @@ describe("createProxySocket", () => {
     socket.destroy();
     server.close();
   });
+
+  it("wraps IPv6 target hosts in brackets for HTTP CONNECT and encodes IPv6 for SOCKS5", async () => {
+    const net = await import("net");
+    const { createProxySocket } = await import("./session.js");
+
+    let receivedConnect = "";
+    const httpServer = net.createServer((c) => {
+      c.on("data", (data) => {
+        receivedConnect += data.toString();
+        c.write("HTTP/1.1 200 Connection established\r\n\r\n");
+      });
+    });
+    await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", () => resolve()));
+    const httpAddr = httpServer.address() as any;
+
+    const httpSock = await createProxySocket(`http://127.0.0.1:${httpAddr.port}`, "2001:db8::1", 22, 2000);
+    expect(receivedConnect).toContain("CONNECT [2001:db8::1]:22 HTTP/1.1");
+    httpSock.destroy();
+    httpServer.close();
+
+    let socksConnectPacket = Buffer.alloc(0);
+    const socksServer = net.createServer((c) => {
+      let state = 0;
+      c.on("data", (data) => {
+        if (state === 0) {
+          c.write(Buffer.from([0x05, 0x00]));
+          state = 1;
+        } else if (state === 1) {
+          socksConnectPacket = Buffer.from(data);
+          c.write(Buffer.from([0x05, 0x00, 0x00, 0x01, 127, 0, 0, 1, 0, 22]));
+          state = 2;
+        }
+      });
+    });
+    await new Promise<void>((resolve) => socksServer.listen(0, "127.0.0.1", () => resolve()));
+    const socksAddr = socksServer.address() as any;
+
+    const socksSock = await createProxySocket(`socks5://127.0.0.1:${socksAddr.port}`, "2001:db8::1", 22, 2000);
+    expect(socksConnectPacket[3]).toBe(0x04); // ATYP IPv6
+    expect(socksConnectPacket.length).toBe(4 + 16 + 2);
+    socksSock.destroy();
+    socksServer.close();
+  });
 });
 
 // ─── Global Proxy Resolution & Bypass Rules ────────────────────────────────
@@ -206,11 +249,19 @@ describe("verifyHostKey (TOFU)", () => {
     vi.resetModules();
 
     try {
-      const { verifyHostKey } = await import("./session.js");
+      const { verifyHostKey, listKnownHosts, removeKnownHost } = await import("./session.js");
       const uniqueHost = `tofu-test-${Date.now()}.local`;
       expect(verifyHostKey(uniqueHost, 22, "sha256-first-key")).toBe(true);
       expect(verifyHostKey(uniqueHost, 22, "sha256-first-key")).toBe(true);
       expect(verifyHostKey(uniqueHost, 22, "sha256-evil-key")).toBe(false);
+
+      const list = listKnownHosts();
+      expect(list).toEqual([{ host: `${uniqueHost}:22`, fingerprint: "sha256-first-key" }]);
+
+      expect(removeKnownHost(`${uniqueHost}:22`)).toBe(true);
+      expect(removeKnownHost(`${uniqueHost}:22`)).toBe(false);
+      expect(listKnownHosts()).toEqual([]);
+      expect(verifyHostKey(uniqueHost, 22, "sha256-new-key")).toBe(true);
     } finally {
       if (prevDataDir === undefined) delete process.env.SSH_MCP_DATA_DIR;
       else process.env.SSH_MCP_DATA_DIR = prevDataDir;

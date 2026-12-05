@@ -54,15 +54,53 @@ export async function handleStats(args: { sessionId: string; timeout?: number })
   }
 }
 
+const MAX_EXEC_OUTPUT_BYTES = 2 * 1024 * 1024; // 2MB cap for diagnostic exec commands
+
 function execSimple(client: Client, command: string, timeoutMs: number): Promise<string> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`Command timeout after ${timeoutMs}ms`)), timeoutMs);
+    let activeChannel: ClientChannel | undefined;
+    let settled = false;
+
+    const finish = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      fn();
+    };
+
+    const timer = setTimeout(() => {
+      finish(() => {
+        try { activeChannel?.close(); } catch {}
+        reject(new Error(`Command timeout after ${timeoutMs}ms`));
+      });
+    }, timeoutMs);
+
     client.exec(command, (err: Error | undefined, channel: ClientChannel) => {
-      if (err) { clearTimeout(timer); reject(err); return; }
+      if (err) {
+        finish(() => reject(err));
+        return;
+      }
+      if (settled) {
+        try { channel.close(); } catch {}
+        return;
+      }
+      activeChannel = channel;
       let out = "";
-      channel.on("data", (data: Buffer) => { out += data.toString("utf-8"); });
-      channel.on("close", () => { clearTimeout(timer); resolve(out); });
-      channel.on("error", (e: Error) => { clearTimeout(timer); reject(e); });
+      let totalBytes = 0;
+      channel.on("data", (data: Buffer) => {
+        if (settled) return;
+        totalBytes += data.length;
+        if (totalBytes > MAX_EXEC_OUTPUT_BYTES) {
+          finish(() => {
+            try { channel.close(); } catch {}
+            reject(new Error(`Command output exceeded ${MAX_EXEC_OUTPUT_BYTES} bytes limit`));
+          });
+          return;
+        }
+        out += data.toString("utf-8");
+      });
+      channel.on("close", () => { finish(() => resolve(out)); });
+      channel.on("error", (e: Error) => { finish(() => reject(e)); });
     });
   });
 }

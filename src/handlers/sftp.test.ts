@@ -54,6 +54,25 @@ describe("handleReadFile", () => {
     const { handleReadFile } = await import("./sftp.js");
     await expect(handleReadFile({ path: "/etc" })).rejects.toThrow("is a directory");
   });
+
+  it("rejects files larger than the 10MB safety cap without loading into memory", async () => {
+    const createReadStream = vi.fn();
+    vi.doMock("../session.js", () => ({
+      resolveClient: vi.fn((_a: any, fn: (c: any) => Promise<any>) => fn({
+        sftp: vi.fn((cb: Function) => cb(null, makeSftp({
+          stat: (_p: string, cb2: Function) => cb2(null, {
+            size: 20 * 1024 * 1024,
+            isDirectory: () => false,
+            isFile: () => true,
+          }),
+          createReadStream,
+        }))),
+      })),
+    }));
+    const { handleReadFile } = await import("./sftp.js");
+    await expect(handleReadFile({ path: "/var/log/huge.log" })).rejects.toThrow("exceeds the");
+    expect(createReadStream).not.toHaveBeenCalled();
+  });
 });
 
 describe("handleWriteFile", () => {
@@ -519,6 +538,53 @@ describe("handleChmod", () => {
     const result = await handleChmod({ path: "/f", mode: "644" }) as any;
     expect(result.content[0].text).toContain("Mode changed");
     expect(chmodFn).toHaveBeenCalledWith("/f", 0o644, expect.any(Function));
+  });
+
+  it("skips symlinks and dot entries during recursive chmod", async () => {
+    const chmodFn = vi.fn((_p: string, _m: number, cb: Function) => cb(null));
+    const readdir = vi.fn((target: string, cb: Function) => {
+      if (target === "/opt/dir") {
+        cb(null, [{ filename: "." }, { filename: ".." }, { filename: "link" }, { filename: "file.txt" }]);
+        return;
+      }
+      cb(new Error("Should not recurse into symlink"));
+    });
+
+    vi.doMock("../session.js", () => ({
+      resolveClient: vi.fn((_a: any, fn: (c: any) => Promise<any>) => fn({
+        sftp: vi.fn((cb: Function) => cb(null, makeSftp({
+          chmod: chmodFn,
+          lstat: (target: string, cb2: Function) => {
+            if (target === "/opt/dir") {
+              cb2(null, { isDirectory: () => true, isSymbolicLink: () => false });
+            } else if (target === "/opt/dir/link") {
+              cb2(null, { isDirectory: () => true, isSymbolicLink: () => true });
+            } else {
+              cb2(null, { isDirectory: () => false, isSymbolicLink: () => false });
+            }
+          },
+          readdir,
+        }))),
+      })),
+    }));
+
+    const { handleChmod } = await import("./sftp.js");
+    await handleChmod({ path: "/opt/dir", mode: "755", recursive: true });
+    expect(chmodFn).toHaveBeenCalledTimes(2);
+    expect(chmodFn).toHaveBeenCalledWith("/opt/dir", 0o755, expect.any(Function));
+    expect(chmodFn).toHaveBeenCalledWith("/opt/dir/file.txt", 0o755, expect.any(Function));
+  });
+});
+
+describe("modeToString", () => {
+  it("renders standard and special permission bits (SUID, SGID, Sticky)", async () => {
+    const { modeToString } = await import("./sftp.js");
+    expect(modeToString(0o100644)).toBe("rw-r--r--");
+    expect(modeToString(0o104755)).toBe("rwsr-xr-x");
+    expect(modeToString(0o104644)).toBe("rwSr--r--");
+    expect(modeToString(0o102755)).toBe("rwxr-sr-x");
+    expect(modeToString(0o041777)).toBe("rwxrwxrwt");
+    expect(modeToString(0o041776)).toBe("rwxrwxrwT");
   });
 });
 

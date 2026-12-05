@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Editor, { type OnMount } from "@monaco-editor/react";
 import { Save, FileCode, X, Check } from "lucide-react";
 import { translations, type Language } from "./i18n";
@@ -11,25 +11,45 @@ interface EditorViewProps {
 }
 
 const API_BASE = "";
+const MAX_EDITOR_FILE_BYTES = 5 * 1024 * 1024; // 5MB safety cap for in-browser editing
+
+function looksLikeBinary(bytes: Uint8Array): boolean {
+  const sampleLen = Math.min(bytes.length, 8192);
+  for (let i = 0; i < sampleLen; i++) {
+    if (bytes[i] === 0) return true;
+  }
+  return false;
+}
 
 export function EditorView({ sessionId, filePath, lang = "zh", onClose }: EditorViewProps) {
-  const t = (key: keyof typeof translations["en"]): string =>
-    translations[lang][key] || translations["en"][key] || "";
+  const t = useCallback(
+    (key: keyof typeof translations["en"]): string =>
+      translations[lang][key] || translations["en"][key] || "",
+    [lang],
+  );
   const [content, setContent] = useState<string>("");
   const [docStats, setDocStats] = useState<{ lines: number; chars: number }>({ lines: 1, chars: 0 });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
+  const [blockedReason, setBlockedReason] = useState<string>("");
+  const [confirmClose, setConfirmClose] = useState(false);
   const [toast, setToast] = useState<{ msg: string; type: "success" | "error" | "" }>({ msg: "", type: "" });
   const editorRef = useRef<Parameters<OnMount>[0] | null>(null);
   const initialContentRef = useRef<string>("");
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const langRef = useRef<Language>(lang);
+  const saveHandlerRef = useRef<() => Promise<void>>(async () => {});
 
-  const showToast = (msg: string, type: "success" | "error") => {
+  useEffect(() => {
+    langRef.current = lang;
+  }, [lang]);
+
+  const showToast = useCallback((msg: string, type: "success" | "error") => {
     setToast({ msg, type });
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     toastTimerRef.current = setTimeout(() => setToast({ msg: "", type: "" }), 3000);
-  };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -41,45 +61,66 @@ export function EditorView({ sessionId, filePath, lang = "zh", onClose }: Editor
     const controller = new AbortController();
     const fetchFile = async () => {
       setLoading(true);
+      setBlockedReason("");
+      setConfirmClose(false);
       try {
         const res = await fetch(`${API_BASE}/api/sessions/${sessionId}/sftp/download?path=${encodeURIComponent(filePath)}`, {
           signal: controller.signal
         });
         if (!res.ok) throw new Error("Failed to load file");
-        const text = await res.text();
+
+        const contentLengthHeader = res.headers.get("Content-Length");
+        if (contentLengthHeader) {
+          const expectedBytes = Number(contentLengthHeader);
+          if (Number.isFinite(expectedBytes) && expectedBytes > MAX_EDITOR_FILE_BYTES) {
+            controller.abort();
+            setContent("");
+            initialContentRef.current = "";
+            setIsDirty(false);
+            setBlockedReason(translations[langRef.current].editorFileTooLarge);
+            setLoading(false);
+            return;
+          }
+        }
+
+        const buffer = await res.arrayBuffer();
+        if (controller.signal.aborted) return;
+
+        if (buffer.byteLength > MAX_EDITOR_FILE_BYTES) {
+          setContent("");
+          initialContentRef.current = "";
+          setIsDirty(false);
+          setBlockedReason(translations[langRef.current].editorFileTooLarge);
+          return;
+        }
+
+        const bytes = new Uint8Array(buffer);
+        if (looksLikeBinary(bytes)) {
+          setContent("");
+          initialContentRef.current = "";
+          setIsDirty(false);
+          setBlockedReason(translations[langRef.current].editorBinaryUnsupported);
+          return;
+        }
+
+        const text = new TextDecoder("utf-8").decode(bytes);
         setContent(text);
         setDocStats({ lines: text.split("\n").length, chars: text.length });
         initialContentRef.current = text;
         setIsDirty(false);
       } catch (error: unknown) {
         if (error instanceof Error && error.name === "AbortError") return;
-        showToast(translations[lang].editorLoadFailed, "error");
+        showToast(translations[langRef.current].editorLoadFailed, "error");
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
     };
     fetchFile();
     return () => controller.abort();
-  }, [sessionId, filePath]);
+  }, [sessionId, filePath, showToast]);
 
-  const handleEditorDidMount: OnMount = (editor, monaco) => {
-    editorRef.current = editor;
-
-    // Add Ctrl+S / Cmd+S shortcut
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
-      handleSave();
-    });
-
-    // Track content change
-    editor.onDidChangeModelContent(() => {
-      const val = editor.getValue();
-      setIsDirty(val !== initialContentRef.current);
-      setDocStats({ lines: val.split("\n").length, chars: val.length });
-    });
-  };
-
-  const handleSave = async () => {
-    if (!editorRef.current) return;
+  const handleSave = useCallback(async () => {
+    if (!editorRef.current || loading || blockedReason || saving) return;
     const value = editorRef.current.getValue();
     setSaving(true);
     try {
@@ -95,6 +136,7 @@ export function EditorView({ sessionId, filePath, lang = "zh", onClose }: Editor
       if (res.ok) {
         initialContentRef.current = value;
         setIsDirty(false);
+        setConfirmClose(false);
         showToast(t("editorSavedToast"), "success");
       } else {
         const data = await res.json().catch(() => null);
@@ -105,6 +147,34 @@ export function EditorView({ sessionId, filePath, lang = "zh", onClose }: Editor
     } finally {
       setSaving(false);
     }
+  }, [blockedReason, filePath, loading, saving, sessionId, showToast, t]);
+
+  useEffect(() => {
+    saveHandlerRef.current = handleSave;
+  }, [handleSave]);
+
+  const handleEditorDidMount: OnMount = (editor, monaco) => {
+    editorRef.current = editor;
+
+    // Always invoke latest save handler via ref to prevent stale closure writes across file switches
+    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
+      void saveHandlerRef.current();
+    });
+
+    // Track content change
+    editor.onDidChangeModelContent(() => {
+      const val = editor.getValue();
+      setIsDirty(val !== initialContentRef.current);
+      setDocStats({ lines: val.split("\n").length, chars: val.length });
+    });
+  };
+
+  const handleRequestClose = () => {
+    if (isDirty && !confirmClose) {
+      setConfirmClose(true);
+      return;
+    }
+    onClose();
   };
 
   const fileName = filePath.split("/").pop() || "";
@@ -163,17 +233,17 @@ export function EditorView({ sessionId, filePath, lang = "zh", onClose }: Editor
             {linesCount} {t("editorLines")} · {charsCount} {t("editorChars")}
           </div>
           <button
-            onClick={handleSave}
-            disabled={loading || saving || !isDirty}
+            onClick={() => void handleSave()}
+            disabled={loading || saving || !isDirty || Boolean(blockedReason)}
             className="shadcn-btn shadcn-btn-primary"
             style={{
               padding: "4px 12px",
               height: "28px",
               fontSize: "11px",
               gap: "5px",
-              background: isDirty ? "#0f766e" : "#1e293b",
-              borderColor: isDirty ? "#14b8a6" : "#334155",
-              color: isDirty ? "#e6fffa" : "#94a3b8",
+              background: isDirty && !blockedReason ? "#0f766e" : "#1e293b",
+              borderColor: isDirty && !blockedReason ? "#14b8a6" : "#334155",
+              color: isDirty && !blockedReason ? "#e6fffa" : "#94a3b8",
             }}
             title="Ctrl+S"
           >
@@ -181,7 +251,7 @@ export function EditorView({ sessionId, filePath, lang = "zh", onClose }: Editor
             {saving ? t("editorSaving") : t("editorSaveBtn")}
           </button>
           <button
-            onClick={onClose}
+            onClick={handleRequestClose}
             className="shadcn-btn shadcn-btn-ghost"
             style={{ width: "28px", height: "28px", padding: 0, color: "#94a3b8" }}
             title={t("editorClose")}
@@ -191,28 +261,80 @@ export function EditorView({ sessionId, filePath, lang = "zh", onClose }: Editor
         </div>
       </div>
 
+      {confirmClose && isDirty && (
+        <div style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "12px",
+          padding: "8px 12px",
+          background: "rgba(245, 158, 11, 0.12)",
+          borderBottom: "1px solid rgba(245, 158, 11, 0.28)",
+          fontSize: "12px",
+          color: "#fde68a",
+        }}>
+          <span>{t("editorUnsavedConfirm")}</span>
+          <div style={{ display: "flex", gap: "6px", flexShrink: 0 }}>
+            <button
+              type="button"
+              className="shadcn-btn shadcn-btn-ghost"
+              style={{ height: "24px", padding: "0 8px", fontSize: "11px", color: "#e2e8f0" }}
+              onClick={() => setConfirmClose(false)}
+            >
+              {t("editorKeepEditing")}
+            </button>
+            <button
+              type="button"
+              className="shadcn-btn shadcn-btn-primary"
+              style={{ height: "24px", padding: "0 10px", fontSize: "11px", background: "#b91c1c", borderColor: "#ef4444", color: "#fff" }}
+              onClick={onClose}
+            >
+              {t("editorDiscardClose")}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Editor Body */}
       <div style={{ flex: 1, position: "relative" }}>
-        <Editor
-          height="100%"
-          theme="vs-dark"
-          path={filePath}
-          value={content}
-          loading={null}
-          onMount={handleEditorDidMount}
-          options={{
-            readOnly: loading,
-            minimap: { enabled: false },
-            fontSize: 13,
-            fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
-            scrollBeyondLastLine: false,
-            wordWrap: "on",
-            padding: { top: 12, bottom: 12 },
-            lineNumbersMinChars: 3,
-            renderLineHighlight: "all",
-            smoothScrolling: true,
-          }}
-        />
+        {blockedReason ? (
+          <div style={{
+            height: "100%",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: "10px",
+            padding: "24px",
+            textAlign: "center",
+            color: "#cbd5e1",
+            fontSize: "13px",
+          }}>
+            <FileCode size={28} style={{ color: "#f59e0b" }} />
+            <p style={{ margin: 0, maxWidth: "360px", lineHeight: 1.5 }}>{blockedReason}</p>
+          </div>
+        ) : (
+          <Editor
+            height="100%"
+            theme="vs-dark"
+            path={filePath}
+            value={content}
+            loading={null}
+            onMount={handleEditorDidMount}
+            options={{
+              readOnly: loading,
+              minimap: { enabled: false },
+              fontSize: 13,
+              fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+              scrollBeyondLastLine: false,
+              wordWrap: "on",
+              padding: { top: 12, bottom: 12 },
+              lineNumbersMinChars: 3,
+              renderLineHighlight: "all",
+              smoothScrolling: true,
+            }}
+          />
+        )}
         {loading && (
           <div className="editor-loading-overlay">
             {t("editorLoadingRemote")}

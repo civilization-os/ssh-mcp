@@ -89,13 +89,17 @@ function withSftp<T>(client: Client, timeoutMs: number, fn: (sftp: import("ssh2"
 
 // --- Read ---
 
+const MAX_READ_FILE_BYTES = 10 * 1024 * 1024; // 10MB memory safety cap
+
 export async function handleReadFile(args: SshFileReadArgs) {
   const content = await resolveClient(args, (client) =>
     withSftp(client, args.timeout ?? 30000, async (sftp) => {
       let start: number | undefined = args.offset;
       let end: number | undefined = args.length !== undefined && start !== undefined
         ? start + args.length - 1
-        : undefined;
+        : args.length !== undefined
+          ? args.length - 1
+          : undefined;
 
       if (typeof sftp.stat === "function") {
         const fileStat = await new Promise<import("ssh2").Stats | null>((resolve) => {
@@ -109,6 +113,14 @@ export async function handleReadFile(args: SshFileReadArgs) {
             start = fileStat.size - args.tail;
             end = undefined;
           }
+          const plannedStart = start ?? 0;
+          const plannedEnd = end !== undefined ? Math.min(end, Math.max(0, fileStat.size - 1)) : Math.max(0, fileStat.size - 1);
+          const plannedBytes = fileStat.size > 0 && plannedEnd >= plannedStart ? plannedEnd - plannedStart + 1 : 0;
+          if (plannedBytes > MAX_READ_FILE_BYTES) {
+            throw new Error(
+              `Requested read size (${plannedBytes} bytes) exceeds the ${MAX_READ_FILE_BYTES} bytes limit. Use offset/length/tail for partial reads or ssh_file_download for large files.`
+            );
+          }
         }
       }
 
@@ -118,13 +130,30 @@ export async function handleReadFile(args: SshFileReadArgs) {
 
       return new Promise<string>((resolve, reject) => {
         const chunks: Buffer[] = [];
+        let totalBytes = 0;
+        let aborted = false;
         const stream = sftp.createReadStream(args.path, streamOptions);
-        stream.on("data", (chunk: Buffer) => chunks.push(chunk));
+        stream.on("data", (chunk: Buffer) => {
+          if (aborted) return;
+          totalBytes += chunk.length;
+          if (totalBytes > MAX_READ_FILE_BYTES) {
+            aborted = true;
+            const limitErr = new Error(
+              `File read exceeded the ${MAX_READ_FILE_BYTES} bytes limit. Use offset/length/tail for partial reads or ssh_file_download for large files.`
+            );
+            stream.destroy();
+            reject(limitErr);
+            return;
+          }
+          chunks.push(chunk);
+        });
         stream.on("end", () => {
+          if (aborted) return;
           const buf = Buffer.concat(chunks);
           resolve(args.encoding === "base64" ? buf.toString("base64") : buf.toString("utf-8"));
         });
         stream.on("error", (err: any) => {
+          if (aborted) return;
           reject(new Error(`Failed to read '${args.path}': ${err.message}`));
         });
       });
@@ -458,7 +487,9 @@ export async function listDirEntries(args: SshFileListArgs): Promise<SftpListEnt
         sftp.readdir(args.path, (err, entries) => err ? reject(err) : resolve(entries));
       });
 
-      return list.map(item => {
+      return list
+        .filter(item => item.filename !== "." && item.filename !== "..")
+        .map(item => {
         const isDir = typeof item.attrs?.isDirectory === "function" && item.attrs.isDirectory();
         const isSymlink = typeof item.attrs?.isSymbolicLink === "function" && item.attrs.isSymbolicLink();
         const perms = modeToString(item.attrs?.mode ?? 0);
@@ -578,6 +609,7 @@ function sftpDeleteRecursive(sftp: import("ssh2").SFTPWrapper, targetPath: strin
         }
         try {
           for (const item of list) {
+            if (item.filename === "." || item.filename === "..") continue;
             await sftpDeleteRecursive(sftp, path.posix.join(targetPath, item.filename));
           }
           sftp.rmdir(targetPath, (rmErr) => rmErr ? reject(rmErr) : resolve());
@@ -703,44 +735,47 @@ export async function handleChmod(args: SshFileChmodArgs) {
   }
 
   await resolveClient(args, (client) =>
-    withSftp(client, args.timeout ?? 30000, (sftp) => {
-      return new Promise<void>((resolve, reject) => {
-        if (args.recursive) {
-          chmodRecursive(sftp, args.path, mode, resolve, reject);
-        } else {
+    withSftp(client, args.timeout ?? 30000, async (sftp) => {
+      if (args.recursive) {
+        await chmodRecursive(sftp, args.path, mode);
+      } else {
+        await new Promise<void>((resolve, reject) => {
           sftp.chmod(args.path, mode, (err) => err ? reject(err) : resolve());
-        }
-      });
+        });
+      }
     })
   );
 
   return { content: [{ type: "text" as const, text: `Mode changed: ${args.path} -> ${args.mode}` }] };
 }
 
-function chmodRecursive(
+async function chmodRecursive(
   sftp: import("ssh2").SFTPWrapper,
-  path: string,
+  targetPath: string,
   mode: number,
-  resolve: () => void,
-  reject: (err: Error) => void
-) {
-  sftp.chmod(path, mode, (err) => {
-    if (err) { reject(err); return; }
-    sftp.stat(path, (statErr, stat) => {
-      if (statErr || !stat.isDirectory()) { resolve(); return; }
-      sftp.readdir(path, (readErr, list) => {
-        if (readErr) { resolve(); return; }
-        let pending = list.length;
-        if (pending === 0) { resolve(); return; }
-        for (const item of list) {
-          chmodRecursive(sftp, `${path}/${item.filename}`, mode, () => {
-            pending--;
-            if (pending <= 0) resolve();
-          }, reject);
-        }
-      });
-    });
+): Promise<void> {
+  // Use lstat so symlinks are never followed during recursive chmod (prevents traversal & loops)
+  const stats = await sftpLstatOrStat(sftp, targetPath);
+  if (isSymbolicLinkStats(stats)) {
+    return;
+  }
+
+  await new Promise<void>((resolve, reject) => {
+    sftp.chmod(targetPath, mode, (err) => err ? reject(err) : resolve());
   });
+
+  if (!stats || typeof stats.isDirectory !== "function" || !stats.isDirectory()) {
+    return;
+  }
+
+  const list = await new Promise<any[]>((resolve, reject) => {
+    sftp.readdir(targetPath, (readErr, entries) => readErr ? reject(readErr) : resolve(entries));
+  });
+
+  for (const item of list) {
+    if (item.filename === "." || item.filename === "..") continue;
+    await chmodRecursive(sftp, path.posix.join(targetPath, item.filename), mode);
+  }
 }
 
 // --- Stat ---
@@ -775,21 +810,18 @@ export async function handleStat(args: SshFileStatArgs) {
 
 // --- Helpers ---
 
-const MODE_R = 4, MODE_W = 2, MODE_X = 1;
-const PERM_TRIPLETS = [
-  [0o400, 0o200, 0o100], // owner
-  [0o040, 0o020, 0o010], // group
-  [0o004, 0o002, 0o001], // other
+const PERM_TRIPLETS: ReadonlyArray<readonly [number, number, number, number, string, string]> = [
+  [0o400, 0o200, 0o100, 0o4000, "s", "S"], // owner + setuid
+  [0o040, 0o020, 0o010, 0o2000, "s", "S"], // group + setgid
+  [0o004, 0o002, 0o001, 0o1000, "t", "T"], // other + sticky
 ];
 
-function modeToString(mode: number): string {
-  const special = mode & 0o7000;
-  return PERM_TRIPLETS.map(([r, w, x], i) => {
-    const chars = [
-      mode & r ? "r" : "-",
-      mode & w ? "w" : "-",
-      mode & x ? (special & (0o400 >> (i * 3)) ? "s" : "x") : (special & (0o400 >> (i * 3)) ? "S" : "-"),
-    ];
-    return chars.join("");
+export function modeToString(mode: number): string {
+  return PERM_TRIPLETS.map(([r, w, x, specialBit, specialExec, specialNoExec]) => {
+    const hasSpecial = Boolean(mode & specialBit);
+    const execChar = mode & x
+      ? (hasSpecial ? specialExec : "x")
+      : (hasSpecial ? specialNoExec : "-");
+    return `${mode & r ? "r" : "-"}${mode & w ? "w" : "-"}${execChar}`;
   }).join("");
 }

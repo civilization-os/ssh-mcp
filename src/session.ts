@@ -5,6 +5,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import crypto from "crypto";
 import net from "net";
+import tls from "tls";
 import { globalEvents } from "./eventBus.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -61,7 +62,10 @@ function normalizeOptionalString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value : undefined;
 }
 
+let cachedEncryptionKey: Buffer | null = null;
+
 function getOrCreateEncryptionKey(): Buffer {
+  if (cachedEncryptionKey) return cachedEncryptionKey;
   if (!fs.existsSync(ENCRYPTION_KEY_PATH)) {
     const key = crypto.randomBytes(32).toString("hex");
     fs.writeFileSync(ENCRYPTION_KEY_PATH, key, { encoding: "utf-8", mode: 0o600 });
@@ -72,6 +76,7 @@ function getOrCreateEncryptionKey(): Buffer {
   if (keyBuf.length !== 32) {
     throw new Error("Invalid encryption key length in .mcp-key; expected 32 bytes (64 hex chars).");
   }
+  cachedEncryptionKey = keyBuf;
   return keyBuf;
 }
 
@@ -243,9 +248,12 @@ export async function loadAndReconnectSessions(): Promise<void> {
 }
 
 function registerClientListeners(sessionId: string, client: Client) {
+  let handled = false;
   const onDisconnect = (reason: string) => {
+    if (handled) return;
+    handled = true;
     const session = sessions.get(sessionId);
-    if (!session) return;
+    if (!session || session.client !== client) return;
     console.error(`[session] SSH connection for ${sessionId} disconnected: ${reason}`);
 
     // Clean up shells
@@ -296,9 +304,9 @@ function startCleanup() {
             const { cleanShellsBySession } = await import("./handlers/shell.js");
             cleanShellsBySession(id);
           } catch {}
+          // Only mark changed when an active connection was actually disconnected
+          changed = true;
         }
-        // Keep metadata entry so it survives restart (user can reconnect)
-        changed = true;
       }
     }
     if (changed) saveSessionMeta();
@@ -313,16 +321,52 @@ function generateId(prefix: string = "sess"): string {
   return `${prefix}_${Date.now()}_${nextId++}`;
 }
 
+function readKnownHostsMap(): Record<string, string> {
+  if (!fs.existsSync(KNOWN_HOSTS_PATH)) return {};
+  const parsed = JSON.parse(fs.readFileSync(KNOWN_HOSTS_PATH, "utf-8"));
+  if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+    return parsed as Record<string, string>;
+  }
+  return {};
+}
+
+function writeKnownHostsMap(knownHosts: Record<string, string>): void {
+  fs.writeFileSync(KNOWN_HOSTS_PATH, JSON.stringify(knownHosts, null, 2), { encoding: "utf-8", mode: 0o600 });
+  try { fs.chmodSync(KNOWN_HOSTS_PATH, 0o600); } catch {}
+}
+
+export function listKnownHosts(): Array<{ host: string; fingerprint: string }> {
+  try {
+    const knownHosts = readKnownHostsMap();
+    return Object.entries(knownHosts)
+      .map(([host, fingerprint]) => ({ host, fingerprint }))
+      .sort((a, b) => a.host.localeCompare(b.host));
+  } catch (err) {
+    console.error("[session] Failed to list known-hosts.json:", err);
+    return [];
+  }
+}
+
+export function removeKnownHost(hostKey: string): boolean {
+  const normalized = hostKey.trim().toLowerCase();
+  if (!normalized) return false;
+  try {
+    const knownHosts = readKnownHostsMap();
+    if (!(normalized in knownHosts)) return false;
+    delete knownHosts[normalized];
+    writeKnownHostsMap(knownHosts);
+    return true;
+  } catch (err) {
+    console.error("[session] Failed to update known-hosts.json:", err);
+    return false;
+  }
+}
+
 export function verifyHostKey(host: string, port: number, keyHash: string): boolean {
   const key = `${host.toLowerCase()}:${port}`;
   let knownHosts: Record<string, string> = {};
   try {
-    if (fs.existsSync(KNOWN_HOSTS_PATH)) {
-      const parsed = JSON.parse(fs.readFileSync(KNOWN_HOSTS_PATH, "utf-8"));
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        knownHosts = parsed;
-      }
-    }
+    knownHosts = readKnownHostsMap();
   } catch (err) {
     console.error("[session] Failed to read known-hosts.json:", err);
     return false;
@@ -340,8 +384,7 @@ export function verifyHostKey(host: string, port: number, keyHash: string): bool
   // Trust On First Use (TOFU): record the host key fingerprint on initial connection
   knownHosts[key] = keyHash;
   try {
-    fs.writeFileSync(KNOWN_HOSTS_PATH, JSON.stringify(knownHosts, null, 2), { encoding: "utf-8", mode: 0o600 });
-    try { fs.chmodSync(KNOWN_HOSTS_PATH, 0o600); } catch {}
+    writeKnownHostsMap(knownHosts);
   } catch (err) {
     console.error("[session] Failed to persist known-hosts.json:", err);
   }
@@ -553,16 +596,58 @@ export async function createProxySocket(
   }
 
   const protocol = proxyUrl.protocol.replace(/:$/, "").toLowerCase();
-  const proxyHost = proxyUrl.hostname;
-  const proxyPort = Number(proxyUrl.port) || (protocol.startsWith("socks") ? 1080 : 80);
+  const proxyHost = proxyUrl.hostname.replace(/^\[|\]$/g, "");
+  const defaultPort = protocol.startsWith("socks") ? 1080 : protocol === "https" ? 443 : 80;
+  const proxyPort = Number(proxyUrl.port) || defaultPort;
 
   if (protocol === "http" || protocol === "https") {
-    return await createHttpConnectSocket(proxyUrl, proxyHost, proxyPort, targetHost, targetPort, timeoutMs);
+    return await createHttpConnectSocket(proxyUrl, proxyHost, proxyPort, targetHost, targetPort, timeoutMs, protocol === "https");
   } else if (protocol === "socks" || protocol === "socks5" || protocol === "socks5h") {
     return await createSocks5Socket(proxyUrl, proxyHost, proxyPort, targetHost, targetPort, timeoutMs);
   } else {
     throw new Error(`Unsupported proxy protocol "${protocol}". Supported protocols: http, https, socks5`);
   }
+}
+
+const MAX_HTTP_PROXY_HEADER_BYTES = 64 * 1024;
+
+function formatHostPort(host: string, port: number): string {
+  const bare = host.replace(/^\[|\]$/g, "");
+  return net.isIPv6(bare) ? `[${bare}]:${port}` : `${bare}:${port}`;
+}
+
+function ipv6ToBytes(ip: string): Buffer {
+  const clean = ip.replace(/^\[|\]$/g, "").split("%")[0];
+  const [leftRaw, rightRaw] = clean.split("::");
+  const parsePart = (part: string): number[] => {
+    if (!part) return [];
+    const tokens = part.split(":");
+    const groups: number[] = [];
+    for (const token of tokens) {
+      if (token.includes(".")) {
+        const octets = token.split(".").map(Number);
+        groups.push((octets[0] << 8) | octets[1], (octets[2] << 8) | octets[3]);
+      } else {
+        groups.push(parseInt(token, 16));
+      }
+    }
+    return groups;
+  };
+
+  const left = parsePart(leftRaw);
+  const right = rightRaw !== undefined ? parsePart(rightRaw) : [];
+  const missing = 8 - (left.length + right.length);
+  const full = rightRaw !== undefined
+    ? [...left, ...Array(Math.max(0, missing)).fill(0), ...right]
+    : left;
+  if (full.length !== 8 || full.some(v => !Number.isInteger(v) || v < 0 || v > 0xffff)) {
+    throw new Error(`Invalid IPv6 address: ${ip}`);
+  }
+  const buf = Buffer.alloc(16);
+  for (let i = 0; i < 8; i++) {
+    buf.writeUInt16BE(full[i], i * 2);
+  }
+  return buf;
 }
 
 function createHttpConnectSocket(
@@ -572,9 +657,16 @@ function createHttpConnectSocket(
   targetHost: string,
   targetPort: number,
   timeoutMs: number,
+  useTls: boolean = false,
 ): Promise<net.Socket> {
   return new Promise((resolve, reject) => {
-    const socket = net.connect({ host: proxyHost, port: proxyPort });
+    const socket: net.Socket = useTls
+      ? tls.connect({
+          host: proxyHost,
+          port: proxyPort,
+          servername: net.isIP(proxyHost) ? undefined : proxyHost,
+        })
+      : net.connect({ host: proxyHost, port: proxyPort });
     let resolved = false;
 
     const cleanup = () => {
@@ -609,6 +701,13 @@ function createHttpConnectSocket(
     const onData = (chunk: Buffer) => {
       buffer += chunk.toString("binary");
       const headerEnd = buffer.indexOf("\r\n\r\n");
+      if (headerEnd === -1 && buffer.length > MAX_HTTP_PROXY_HEADER_BYTES) {
+        resolved = true;
+        cleanup();
+        socket.destroy();
+        reject(new Error("HTTP proxy response header exceeded maximum allowed size"));
+        return;
+      }
       if (headerEnd !== -1) {
         cleanup();
         socket.setTimeout(0); // clear timeout for ongoing SSH session
@@ -633,8 +732,9 @@ function createHttpConnectSocket(
       }
     };
 
-    socket.on("connect", () => {
-      let connectReq = `CONNECT ${targetHost}:${targetPort} HTTP/1.1\r\nHost: ${targetHost}:${targetPort}\r\n`;
+    const onConnected = () => {
+      const targetAuthority = formatHostPort(targetHost, targetPort);
+      let connectReq = `CONNECT ${targetAuthority} HTTP/1.1\r\nHost: ${targetAuthority}\r\n`;
       if (proxyUrl.username || proxyUrl.password) {
         const auth = Buffer.from(
           `${decodeURIComponent(proxyUrl.username)}:${decodeURIComponent(proxyUrl.password)}`
@@ -644,7 +744,9 @@ function createHttpConnectSocket(
       connectReq += "Proxy-Connection: Keep-Alive\r\n\r\n";
       socket.on("data", onData);
       socket.write(connectReq);
-    });
+    };
+
+    socket.once(useTls ? "secureConnect" : "connect", onConnected);
   });
 }
 
@@ -773,6 +875,12 @@ function createSocks5Socket(
         } else if (atyp === 0x03) { // Domain name
           if (buffer.length < 5) return;
           addrLen = 1 + buffer[4];
+        } else {
+          resolved = true;
+          cleanup();
+          socket.destroy();
+          reject(new Error(`SOCKS5 server returned unsupported address type: ${atyp}`));
+          return;
         }
 
         const totalResponseLen = 4 + addrLen + 2;
@@ -792,12 +900,30 @@ function createSocks5Socket(
 
     function sendConnectRequest() {
       state = "CONNECT";
+      const bareHost = targetHost.replace(/^\[|\]$/g, "");
       let destBuf: Buffer;
-      if (net.isIPv4(targetHost)) {
-        const parts = targetHost.split(".").map(Number);
+      if (net.isIPv4(bareHost)) {
+        const parts = bareHost.split(".").map(Number);
         destBuf = Buffer.from([0x01, ...parts]);
+      } else if (net.isIPv6(bareHost)) {
+        try {
+          destBuf = Buffer.concat([Buffer.from([0x04]), ipv6ToBytes(bareHost)]);
+        } catch (err: any) {
+          resolved = true;
+          cleanup();
+          socket.destroy();
+          reject(err);
+          return;
+        }
       } else {
-        const dBytes = Buffer.from(targetHost);
+        const dBytes = Buffer.from(bareHost, "utf-8");
+        if (dBytes.length === 0 || dBytes.length > 255) {
+          resolved = true;
+          cleanup();
+          socket.destroy();
+          reject(new Error(`Invalid SOCKS5 target hostname length: ${dBytes.length}`));
+          return;
+        }
         destBuf = Buffer.concat([Buffer.from([0x03, dBytes.length]), dBytes]);
       }
 

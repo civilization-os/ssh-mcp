@@ -7,8 +7,6 @@ import { Terminal } from "xterm";
 import { FitAddon } from "xterm-addon-fit";
 import { EditorView } from "./EditorView";
 import { SftpView } from "./SftpView";
-// Custom Resizer implemented, removed Allotment
-import "allotment/dist/style.css";
 import { MonitorView } from "./MonitorView";
 import { translations } from "./i18n";
 import type { Language } from "./i18n";

@@ -1,8 +1,13 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "motion/react";
-import { CheckCircle2, Download, Globe2, RefreshCw, RotateCcw, Settings, X } from "lucide-react";
+import { CheckCircle2, Download, Globe2, RefreshCw, RotateCcw, Settings, ShieldCheck, Trash2, X } from "lucide-react";
 import type { Language } from "./i18n";
+
+interface KnownHostEntry {
+  host: string;
+  fingerprint: string;
+}
 
 interface DesktopSettingsControlProps {
   collapsed: boolean;
@@ -150,7 +155,56 @@ export function DesktopSettingsControl({ collapsed, lang }: DesktopSettingsContr
   const [update, setUpdate] = useState<SshMcpUpdateState>(DEFAULT_UPDATE);
   const [proxyBusy, setProxyBusy] = useState(false);
   const [updateBusy, setUpdateBusy] = useState(false);
+  const [knownHosts, setKnownHosts] = useState<KnownHostEntry[]>([]);
+  const [knownHostsLoading, setKnownHostsLoading] = useState(false);
+  const [removingHost, setRemovingHost] = useState<string>("");
   const [error, setError] = useState("");
+
+  const loadKnownHosts = useCallback(async () => {
+    setKnownHostsLoading(true);
+    try {
+      const res = await fetch("/api/known-hosts");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json() as { hosts?: KnownHostEntry[] };
+      setKnownHosts(Array.isArray(data.hosts) ? data.hosts : []);
+    } catch {
+      // Ignore if daemon is still starting
+    } finally {
+      setKnownHostsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    const controller = new AbortController();
+    fetch("/api/known-hosts", { signal: controller.signal })
+      .then(res => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      .then((data: { hosts?: KnownHostEntry[] }) => {
+        if (!cancelled) setKnownHosts(Array.isArray(data.hosts) ? data.hosts : []);
+      })
+      .catch(() => {
+        // Ignore if aborted or daemon is still starting
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [open]);
+
+  const handleRemoveKnownHost = async (host: string) => {
+    setRemovingHost(host);
+    setError("");
+    try {
+      const res = await fetch(`/api/known-hosts?host=${encodeURIComponent(host)}`, { method: "DELETE" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      setKnownHosts(prev => prev.filter(item => item.host !== host));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setRemovingHost("");
+    }
+  };
 
   useEffect(() => {
     const handleOpen = () => setOpen(true);
@@ -324,7 +378,7 @@ export function DesktopSettingsControl({ collapsed, lang }: DesktopSettingsContr
                         placeholder="http://127.0.0.1:7890"
                         spellCheck={false}
                       />
-                      <small>{zh ? "支持 HTTP、HTTPS、SOCKS4 和 SOCKS5" : "Supports HTTP, HTTPS, SOCKS4, and SOCKS5"}</small>
+                      <small>{zh ? "支持 HTTP、HTTPS 和 SOCKS5" : "Supports HTTP, HTTPS, and SOCKS5"}</small>
                     </label>
                     <label>
                       <span>{zh ? "绕过规则（可选）" : "Bypass rules (optional)"}</span>
@@ -452,6 +506,74 @@ export function DesktopSettingsControl({ collapsed, lang }: DesktopSettingsContr
                     {actionLabel}
                   </button>
                 </div>
+              </article>
+
+              <article className="desktop-settings-card">
+                <div className="desktop-settings-card-title">
+                  <span className="proxy"><ShieldCheck size={17} /></span>
+                  <div>
+                    <h3>{zh ? "SSH 已知主机指纹" : "SSH Known Hosts"}</h3>
+                    <p>{zh ? "采用 TOFU 校验；若服务器重装导致指纹变更，可在此移除后重新信任" : "TOFU verification; remove an entry here if a server was rebuilt and its host key changed"}</p>
+                  </div>
+                  <button
+                    type="button"
+                    className="shadcn-btn shadcn-btn-ghost"
+                    style={{ marginLeft: "auto", width: "28px", height: "28px", padding: 0, color: "#94a3b8" }}
+                    onClick={() => void loadKnownHosts()}
+                    title={zh ? "刷新" : "Refresh"}
+                  >
+                    <RefreshCw size={13} className={knownHostsLoading ? "is-spinning" : ""} />
+                  </button>
+                </div>
+
+                {knownHosts.length === 0 ? (
+                  <p style={{ margin: "6px 0 0", fontSize: "12px", color: "#64748b" }}>
+                    {knownHostsLoading
+                      ? (zh ? "正在加载主机指纹…" : "Loading known hosts…")
+                      : (zh ? "暂无已记录的主机指纹。" : "No known host fingerprints recorded yet.")}
+                  </p>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "6px", maxHeight: "180px", overflowY: "auto", marginTop: "6px" }}>
+                    {knownHosts.map(entry => (
+                      <div
+                        key={entry.host}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "10px",
+                          padding: "8px 10px",
+                          borderRadius: "8px",
+                          background: "rgba(15, 23, 42, 0.55)",
+                          border: "1px solid rgba(148, 163, 184, 0.14)",
+                        }}
+                      >
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ fontSize: "12px", fontWeight: 600, color: "#e2e8f0", fontFamily: "monospace" }}>
+                            {entry.host}
+                          </div>
+                          <div
+                            style={{ fontSize: "11px", color: "#94a3b8", fontFamily: "monospace", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                            title={entry.fingerprint}
+                          >
+                            SHA256:{entry.fingerprint}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="shadcn-btn shadcn-btn-ghost"
+                          style={{ height: "26px", padding: "0 8px", fontSize: "11px", color: "#f87171", gap: "4px", flexShrink: 0 }}
+                          disabled={removingHost === entry.host}
+                          onClick={() => void handleRemoveKnownHost(entry.host)}
+                          title={zh ? "移除此主机指纹" : "Remove host fingerprint"}
+                        >
+                          <Trash2 size={12} />
+                          <span>{zh ? "移除" : "Remove"}</span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </article>
 
               {error && <div className="desktop-settings-error" role="alert">{error}</div>}

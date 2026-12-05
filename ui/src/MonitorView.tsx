@@ -237,8 +237,8 @@ export function MonitorView({ sessionId, lang }: MonitorViewProps) {
                   boxShadow: "0 18px 40px rgba(0, 0, 0, 0.4)"
                 }}
               />
-              <Line type="monotone" dataKey="cpu" stroke="#38bdf8" strokeWidth={2.5} dot={false} isAnimationActive animationDuration={850} animationEasing="ease-out" name={`${t("monitorCpu")} %`} />
-              <Line type="monotone" dataKey="mem" stroke="#2dd4bf" strokeWidth={2.5} dot={false} isAnimationActive animationDuration={850} animationEasing="ease-out" name={`${t("monitorMemory")} %`} />
+              <Line type="monotone" dataKey="cpu" stroke="#38bdf8" strokeWidth={2.5} dot={false} isAnimationActive={false} name={`${t("monitorCpu")} %`} />
+              <Line type="monotone" dataKey="mem" stroke="#2dd4bf" strokeWidth={2.5} dot={false} isAnimationActive={false} name={`${t("monitorMemory")} %`} />
             </LineChart>
           </ResponsiveContainer>
         </div>
@@ -312,16 +312,16 @@ export function MonitorView({ sessionId, lang }: MonitorViewProps) {
               </thead>
               <tbody>
                 {filteredProcesses.map((proc, idx) => (
-                  <tr key={idx}>
-                    <td>{proc.pid}</td>
+                  <tr key={proc.pid ? `${proc.pid}-${idx}` : idx}>
+                    <td className="tabular-nums">{proc.pid}</td>
                     <td>
-                      <span className="monitor-cpu">
-                        <GsapAnimatedNumber value={parseFloat(proc.cpu) || 0} decimals={1} suffix="%" />
+                      <span className="monitor-cpu tabular-nums">
+                        {(parseFloat(proc.cpu) || 0).toFixed(1)}%
                       </span>
                     </td>
                     <td>
-                      <span className="monitor-mem">
-                        <GsapAnimatedNumber value={parseFloat(proc.mem) || 0} decimals={1} suffix="%" />
+                      <span className="monitor-mem tabular-nums">
+                        {(parseFloat(proc.mem) || 0).toFixed(1)}%
                       </span>
                     </td>
                     <td title={proc.command}>{proc.command}</td>

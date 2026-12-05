@@ -10,8 +10,9 @@
   },
   "scripts": {
     "clean": "node -e \"for (const dir of ['build','desktop-dist']) fs.rmSync(dir, { recursive: true, force: true })\"",
+    "install:all": "npm install && npm --prefix ui install",
     "build": "npm run clean && npm run build:ui && npm run build:server && npm run build:desktop",
-    "build:ui": "npm --prefix ui install && npm --prefix ui run build",
+    "build:ui": "npm --prefix ui run build",
     "build:server": "tsc -p tsconfig.json",
     "build:desktop": "tsc -p desktop/tsconfig.json",
     "start": "npm run desktop:dev",

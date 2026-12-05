@@ -1,12 +1,12 @@
 import http from "http";
 import fs from "fs";
 import path from "path";
-import { randomBytes } from "crypto";
+import { randomBytes, timingSafeEqual } from "crypto";
 import { fileURLToPath } from "url";
 import sirv from "sirv";
 import { WebSocketServer, WebSocket, createWebSocketStream } from "ws";
 import type { SFTPWrapper } from "ssh2";
-import { listSessions, disconnectSession, deleteSession, resolveClient, setGlobalProxyConfig } from "./session.js";
+import { listSessions, disconnectSession, deleteSession, resolveClient, setGlobalProxyConfig, listKnownHosts, removeKnownHost } from "./session.js";
 import {
   attachWsToShell,
   detachWsFromShell,
@@ -45,7 +45,10 @@ let mcpAccessEnabled = process.env.SSH_MCP_ENABLED === "1";
 
 function isAuthorized(req: http.IncomingMessage): boolean {
   if (!API_AUTH_TOKEN) return true;
-  return req.headers.authorization === `Bearer ${API_AUTH_TOKEN}`;
+  const expected = Buffer.from(`Bearer ${API_AUTH_TOKEN}`, "utf-8");
+  const actual = Buffer.from(req.headers.authorization || "", "utf-8");
+  if (expected.length !== actual.length) return false;
+  return timingSafeEqual(expected, actual);
 }
 
 function isAllowedOrigin(origin: string | undefined): boolean {
@@ -344,14 +347,27 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
       return;
     }
 
+    if (url.pathname === "/api/known-hosts" && req.method === "GET") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ hosts: listKnownHosts() }));
+      return;
+    }
+
+    if (url.pathname === "/api/known-hosts" && req.method === "DELETE") {
+      const host = url.searchParams.get("host")?.trim() || "";
+      if (!host) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "host query parameter is required" }));
+        return;
+      }
+      const removed = removeKnownHost(host);
+      res.writeHead(removed ? 200 : 404, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ removed, host }));
+      return;
+    }
+
     if (url.pathname === "/api/sessions" && req.method === "GET") {
       const sessions = listSessions();
-      try {
-        const { touchSession } = await import("./session.js");
-        for (const s of sessions) {
-          touchSession(s.id);
-        }
-      } catch {}
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify(sessions));
       return;
@@ -380,11 +396,10 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
       return;
     }
 
-    // DELETE /api/sessions/:sessionId
-    const sessionDeleteMatch = url.pathname.match(/^\/api\/sessions\/([^\/]+)$/);
-    const sessionUpdateMatch = url.pathname.match(/^\/api\/sessions\/([^\/]+)$/);
-    if (sessionUpdateMatch && req.method === "PUT") {
-      const sessionId = sessionUpdateMatch[1];
+    // PUT / DELETE /api/sessions/:sessionId
+    const sessionItemMatch = url.pathname.match(/^\/api\/sessions\/([^\/]+)$/);
+    if (sessionItemMatch && req.method === "PUT") {
+      const sessionId = sessionItemMatch[1];
       try {
         const creds = await readJsonBody<any>(req, 256 * 1024);
         const { updateSession } = await import("./session.js");
@@ -407,8 +422,8 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
       return;
     }
 
-    if (sessionDeleteMatch && req.method === "DELETE") {
-      const sessionId = sessionDeleteMatch[1];
+    if (sessionItemMatch && req.method === "DELETE") {
+      const sessionId = sessionItemMatch[1];
       try {
         const ok = await deleteSession(sessionId);
         if (ok) {
@@ -667,19 +682,40 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
               return sftp.createWriteStream(temporaryPath);
             });
 
-            // Check if destination exists; if so, unlink before rename because OpenSSH SFTP v3 fails rename if destination exists
+            // Check if destination exists; safely back up before replacing so rename failures never lose the original file
             const destStat = await new Promise<import("ssh2").Stats | null>(res => {
               sftp.stat(finalUploadPath, (err, stats) => res(err ? null : stats));
             });
-            if (destStat && !destStat.isDirectory()) {
-              await new Promise<void>(res => {
-                sftp.unlink(finalUploadPath, () => res());
+            if (destStat && destStat.isDirectory()) {
+              throw new MultipartUploadError(`Remote destination is a directory: ${finalUploadPath}`, 400);
+            }
+
+            let backupPath = "";
+            if (destStat) {
+              backupPath = `${finalUploadPath}.ssh-mcp-backup-${randomBytes(8).toString("hex")}.tmp`;
+              await new Promise<void>((resolve, reject) => {
+                sftp.rename(finalUploadPath, backupPath, error => error ? reject(error) : resolve());
               });
             }
 
-            await new Promise<void>((resolve, reject) => {
-              sftp.rename(temporaryPath, finalUploadPath, error => error ? reject(error) : resolve());
-            });
+            try {
+              await new Promise<void>((resolve, reject) => {
+                sftp.rename(temporaryPath, finalUploadPath, error => error ? reject(error) : resolve());
+              });
+            } catch (renameErr) {
+              if (backupPath) {
+                await new Promise<void>(resolve => {
+                  sftp.rename(backupPath, finalUploadPath, () => resolve());
+                });
+              }
+              throw renameErr;
+            }
+
+            if (backupPath) {
+              await new Promise<void>(resolve => {
+                sftp.unlink(backupPath, () => resolve());
+              });
+            }
 
             return {
               ...result,
@@ -712,10 +748,6 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
       }
       return;
     }
-
-
-    // ======== Kubernetes REST Routes ========
-
 
 
     // ======== System Monitoring REST Routes ========

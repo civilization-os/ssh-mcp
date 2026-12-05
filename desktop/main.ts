@@ -64,6 +64,8 @@ const APP_ID = "io.civilization.sshmcp.desktop";
 const DEFAULT_PORT = 12222;
 const MAX_PORT_ATTEMPTS = 20;
 const SHUTDOWN_TIMEOUT_MS = 5_000;
+const MAX_CORE_RESTARTS = 5;
+const CORE_STABLE_WINDOW_MS = 60_000;
 const DEFAULT_PROXY_SETTINGS: DesktopProxySettings = {
   mode: "system",
   url: "",
@@ -91,6 +93,9 @@ let autoCheckUpdates = true;
 let shuttingDown = false;
 let shutdownFinished = false;
 let startedAt = new Date().toISOString();
+let coreRestartCount = 0;
+let coreLastStartedAt = 0;
+let coreRestartTimer: ReturnType<typeof setTimeout> | null = null;
 
 function getUserDataDirectory(): string {
   return app.getPath("userData");
@@ -113,9 +118,15 @@ function getWindowIconPath(): string {
 function readSettings(): DesktopSettings {
   try {
     const parsed = JSON.parse(fs.readFileSync(getSettingsPath(), "utf-8")) as Partial<DesktopSettings>;
+    let proxy: DesktopProxySettings = { ...DEFAULT_PROXY_SETTINGS };
+    try {
+      proxy = normalizeProxySettings(parsed.proxy);
+    } catch (error) {
+      console.warn("[desktop] Invalid proxy settings in settings.json; falling back to default proxy mode:", error);
+    }
     return {
       mcpEnabled: parsed.mcpEnabled === true,
-      proxy: normalizeProxySettings(parsed.proxy),
+      proxy,
       autoCheckUpdates: parsed.autoCheckUpdates !== false,
     };
   } catch {
@@ -161,8 +172,8 @@ function validateProxyUrl(value: string): void {
   if (!value) throw new Error("A proxy URL is required in manual mode.");
   let parsed: URL;
   try { parsed = new URL(value); } catch { throw new Error("Enter a valid proxy URL, for example http://127.0.0.1:7890."); }
-  if (!["http:", "https:", "socks4:", "socks5:"].includes(parsed.protocol)) {
-    throw new Error("Proxy URL must use http, https, socks4, or socks5.");
+  if (!["http:", "https:", "socks5:"].includes(parsed.protocol)) {
+    throw new Error("Proxy URL must use http, https, or socks5.");
   }
   if (!parsed.hostname || !parsed.port) throw new Error("Proxy URL must include a host and port.");
   if (parsed.username || parsed.password) throw new Error("Enter proxy credentials in the username and password fields, not in the URL.");
@@ -344,6 +355,35 @@ function getCoreModulePath(): string {
   return path.join(app.getAppPath(), "build", "daemon.js");
 }
 
+function scheduleCoreRestart(): void {
+  if (shuttingDown || coreRestartTimer) return;
+  if (Date.now() - coreLastStartedAt > CORE_STABLE_WINDOW_MS) {
+    coreRestartCount = 0;
+  }
+  if (coreRestartCount >= MAX_CORE_RESTARTS) {
+    console.error(`[desktop] SSH-MCP Core crashed ${MAX_CORE_RESTARTS} times consecutively; automatic restart halted.`);
+    return;
+  }
+  coreRestartCount += 1;
+  const delayMs = Math.min(10_000, 1_000 * Math.pow(2, coreRestartCount - 1));
+  console.warn(`[desktop] Scheduling SSH-MCP Core restart #${coreRestartCount} in ${delayMs}ms...`);
+  coreRestartTimer = setTimeout(() => {
+    coreRestartTimer = null;
+    if (shuttingDown) return;
+    startCoreProcess();
+    void waitForCoreReady()
+      .then(async () => {
+        await syncProxyConfigToCore();
+        persistRuntimeState();
+        broadcastDesktopState();
+        console.log("[desktop] SSH-MCP Core recovered successfully.");
+      })
+      .catch(error => {
+        console.error("[desktop] Failed to recover SSH-MCP Core:", error);
+      });
+  }, delayMs);
+}
+
 function startCoreProcess(): void {
   const environment = Object.fromEntries(
     Object.entries({
@@ -362,7 +402,18 @@ function startCoreProcess(): void {
     stdio: "pipe",
   });
   coreProcess = child;
-  coreExitPromise = new Promise(resolve => child.once("exit", code => resolve(code)));
+  coreLastStartedAt = Date.now();
+  coreExitPromise = new Promise(resolve => child.once("exit", code => {
+    if (coreProcess === child) {
+      coreProcess = null;
+      coreExitPromise = null;
+    }
+    if (!shuttingDown) {
+      console.error(`[desktop] SSH-MCP Core exited unexpectedly with code ${code}`);
+      scheduleCoreRestart();
+    }
+    resolve(code);
+  }));
 
   child.stdout?.on("data", chunk => console.log(`[core] ${chunk.toString().trimEnd()}`));
   child.stderr?.on("data", chunk => console.error(`[core] ${chunk.toString().trimEnd()}`));
@@ -498,6 +549,10 @@ async function createMainWindow(): Promise<void> {
 }
 
 async function stopCoreProcess(): Promise<void> {
+  if (coreRestartTimer) {
+    clearTimeout(coreRestartTimer);
+    coreRestartTimer = null;
+  }
   const child = coreProcess;
   if (!child) return;
 
@@ -568,6 +623,9 @@ async function shutdownAndExit(reason: string): Promise<void> {
 }
 
 async function installDownloadedUpdate(): Promise<void> {
+  if (getUpdateState().phase !== "downloaded") {
+    throw new Error("The update has not finished downloading.");
+  }
   if (!await prepareForShutdown("update-install")) return;
   shutdownFinished = true;
   quitAndInstallUpdate();
