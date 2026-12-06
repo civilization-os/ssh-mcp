@@ -654,8 +654,8 @@ export default function App() {
           {/* Inner Title Container */}
           <div className="command-rail-identity" style={{
             position: "absolute",
-            left: "16px",
-            width: "176px",
+            left: "14px",
+            right: "96px",
             display: "flex",
             alignItems: "center",
             gap: "9px",
@@ -666,9 +666,11 @@ export default function App() {
             whiteSpace: "nowrap"
           }}>
             <span className="rail-workspace-mark"><Activity size={14} aria-hidden="true" /></span>
-            <div className="rail-workspace-copy">
-              <small>OPERATIONS</small>
-              <strong>{lang === "zh" ? "运维工作台" : "Operations workspace"}</strong>
+            <div className="rail-workspace-copy" style={{ minWidth: 0, flex: 1 }}>
+              <small>{lang === "zh" ? "运维控制" : "OPERATIONS"}</small>
+              <strong style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis" }}>
+                {lang === "zh" ? "运维工作台" : "Ops Workspace"}
+              </strong>
             </div>
           </div>
 
@@ -714,7 +716,7 @@ export default function App() {
         <DesktopSettingsControl collapsed={sidebarCollapsed} lang={lang} />
 
         {/* Quick Command Palette Trigger */}
-        {!sidebarCollapsed && (
+        {!sidebarCollapsed ? (
           <div style={{ padding: "6px 12px 2px" }}>
             <button
               type="button"
@@ -730,6 +732,42 @@ export default function App() {
                 <span>{t("cmdPaletteTitle")}</span>
               </span>
               <kbd>{t("cmdPaletteShortcut")}</kbd>
+            </button>
+          </div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "6px", padding: "6px 0 4px" }}>
+            <button
+              type="button"
+              className="rail-collapse"
+              style={{ width: "38px", height: "34px", padding: 0 }}
+              onClick={openCreateModal}
+              title={t("connectNewSession")}
+              aria-label={t("connectNewSession")}
+            >
+              <Plus size={15} />
+            </button>
+            <button
+              type="button"
+              className="rail-collapse"
+              style={{ width: "38px", height: "34px", padding: 0 }}
+              onClick={() => {
+                setCommandQuery("");
+                setCommandIndex(0);
+                setCommandPaletteOpen(true);
+              }}
+              title={`${t("cmdPaletteTitle")} (${t("cmdPaletteShortcut")})`}
+              aria-label={t("cmdPaletteTitle")}
+            >
+              <Search size={15} />
+            </button>
+            <button
+              type="button"
+              className="rail-collapse"
+              style={{ width: "38px", height: "34px", padding: 0, fontSize: "11px", fontWeight: 600 }}
+              onClick={() => setLang(lang === "zh" ? "en" : "zh")}
+              title={lang === "zh" ? "Switch to English" : "切换为中文"}
+            >
+              {lang === "zh" ? "EN" : "中"}
             </button>
           </div>
         )}
@@ -871,18 +909,22 @@ export default function App() {
             ))
           )}
 
-          {/* Version Footer inside scrollable area */}
+          </div>
+        </div>
+
+        {/* Pinned Version Footer */}
+        {!sidebarCollapsed && (
           <div className="rail-version" style={{
-            marginTop: "24px",
-            paddingTop: "12px",
+            flexShrink: 0,
+            padding: "10px 12px",
+            borderTop: "1px solid hsl(var(--border) / 0.5)",
             fontSize: "11px",
             textAlign: "center",
-            fontFamily: "monospace"
+            fontFamily: "monospace",
           }}>
             ssh-mcp v{serverVersion}
           </div>
-          </div>
-        </div>
+        )}
       </div>
 
       {/* Main Panel */}
@@ -940,7 +982,20 @@ export default function App() {
                     ) : (
                       <div style={{ display: "flex", flex: 1, alignItems: "center", justifyContent: "center" }}>
                         <div className="shadcn-card" style={{ padding: "40px", maxWidth: "480px", textAlign: "center", margin: "20px" }}>
-                          <div style={{ fontSize: "48px", marginBottom: "16px" }}>💻</div>
+                          <div style={{
+                            width: "52px",
+                            height: "52px",
+                            borderRadius: "14px",
+                            background: "rgba(45, 212, 191, 0.12)",
+                            border: "1px solid rgba(45, 212, 191, 0.28)",
+                            color: "#2dd4bf",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            marginBottom: "16px",
+                          }}>
+                            <TerminalSquare size={26} />
+                          </div>
                           <h2 style={{ color: "hsl(var(--foreground))", fontWeight: 600, fontSize: "18px", marginBottom: "8px" }}>
                             {t("welcomeTitle")}
                           </h2>
@@ -955,12 +1010,66 @@ export default function App() {
                       </div>
                     )}
                   </div>
-                  <div style={{ display: activeTab === "sftp" ? "flex" : "none", flex: 1, height: "100%", width: "100%", overflow: "hidden" }}>
-                    <SftpView sessionId={selectedSessionId} lang={lang} onOpenFile={(path: string) => setSecondaryPane({ type: "editor", filePath: path })} />
-                  </div>
-                  <div style={{ display: activeTab === "monitor" ? "flex" : "none", flex: 1, height: "100%", width: "100%", overflow: "hidden" }}>
-                    <MonitorView sessionId={selectedSessionId} lang={lang} />
-                  </div>
+                  {activeTab === "sftp" && (
+                    <div style={{ display: "flex", flex: 1, height: "100%", width: "100%", overflow: "hidden" }}>
+                      {sessions.find((s) => s.id === selectedSessionId)?.connected ? (
+                        <SftpView sessionId={selectedSessionId} lang={lang} onOpenFile={(path: string) => setSecondaryPane({ type: "editor", filePath: path })} />
+                      ) : (
+                        <div style={{ display: "flex", flex: 1, alignItems: "center", justifyContent: "center" }}>
+                          <div className="shadcn-card" style={{ padding: "32px 36px", maxWidth: "420px", textAlign: "center", margin: "20px" }}>
+                            <Server size={28} style={{ color: "#64748b", marginBottom: "12px" }} />
+                            <h3 style={{ margin: "0 0 8px", fontSize: "16px", color: "hsl(var(--foreground))" }}>
+                              {lang === "zh" ? "会话未连接" : "Session Disconnected"}
+                            </h3>
+                            <p style={{ margin: "0 0 18px", fontSize: "13px", color: "hsl(var(--muted-foreground))", lineHeight: 1.5 }}>
+                              {lang === "zh" ? "请先重新连接该 SSH 会话后再浏览或传输远程文件。" : "Reconnect this SSH session first to browse or transfer remote files."}
+                            </p>
+                            <button
+                              type="button"
+                              className="shadcn-btn shadcn-btn-primary"
+                              style={{ padding: "8px 20px" }}
+                              onClick={() => {
+                                const sess = sessions.find((s) => s.id === selectedSessionId);
+                                if (sess) openEditModal(sess);
+                              }}
+                            >
+                              {t("editSession")}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {activeTab === "monitor" && (
+                    <div style={{ display: "flex", flex: 1, height: "100%", width: "100%", overflow: "hidden" }}>
+                      {sessions.find((s) => s.id === selectedSessionId)?.connected ? (
+                        <MonitorView sessionId={selectedSessionId} lang={lang} />
+                      ) : (
+                        <div style={{ display: "flex", flex: 1, alignItems: "center", justifyContent: "center" }}>
+                          <div className="shadcn-card" style={{ padding: "32px 36px", maxWidth: "420px", textAlign: "center", margin: "20px" }}>
+                            <Activity size={28} style={{ color: "#64748b", marginBottom: "12px" }} />
+                            <h3 style={{ margin: "0 0 8px", fontSize: "16px", color: "hsl(var(--foreground))" }}>
+                              {lang === "zh" ? "会话未连接" : "Session Disconnected"}
+                            </h3>
+                            <p style={{ margin: "0 0 18px", fontSize: "13px", color: "hsl(var(--muted-foreground))", lineHeight: 1.5 }}>
+                              {lang === "zh" ? "请先重新连接该 SSH 会话后再查看实时监控与进程信息。" : "Reconnect this SSH session first to view live telemetry and processes."}
+                            </p>
+                            <button
+                              type="button"
+                              className="shadcn-btn shadcn-btn-primary"
+                              style={{ padding: "8px 20px" }}
+                              onClick={() => {
+                                const sess = sessions.find((s) => s.id === selectedSessionId);
+                                if (sess) openEditModal(sess);
+                              }}
+                            >
+                              {t("editSession")}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -1070,7 +1179,7 @@ export default function App() {
                 alignItems: "center",
                 gap: "8px",
               }}>
-                <span style={{ fontSize: "16px" }}>🖥️</span>
+                <span style={{ color: "#94a3b8", display: "inline-flex", alignItems: "center" }}><Server size={16} /></span>
                 <div>
                   <div style={{ fontSize: "13px", fontWeight: 600, color: "hsl(var(--foreground))" }}>
                     {confirmTarget.label}
@@ -1114,37 +1223,52 @@ export default function App() {
             onClick={(e) => { if (e.target === e.currentTarget) { setShowCreateModal(false); resetSessionForm(); } }}
             style={{
               position: "fixed",
-              top: 0,
-              left: 0,
-              width: "100vw",
-              height: "100vh",
+              inset: 0,
+              padding: "16px",
               background: "rgba(0,0,0,0.75)",
               backdropFilter: "blur(6px)",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
               zIndex: 1000,
+              boxSizing: "border-box",
             }}
           >
             <motion.form
               onSubmit={handleConnect}
               className="shadcn-card"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="ssh-session-modal-title"
               initial={{ opacity: 0, scale: 0.95, y: 16 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96, y: 12 }}
               transition={{ type: "spring", damping: 26, stiffness: 360 }}
               style={{
-                width: "480px",
-                padding: "24px",
+                width: "min(480px, 100%)",
+                maxHeight: "90vh",
+                overflowY: "auto",
+                padding: "22px 24px",
                 display: "flex",
                 flexDirection: "column",
-                gap: "16px",
+                gap: "14px",
                 boxShadow: "0 24px 48px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px hsl(var(--border))",
               }}
             >
-            <h3 style={{ fontSize: "16px", fontWeight: 600, margin: 0, color: "hsl(var(--foreground))" }}>
-              {editingSessionId ? t("editSession") : t("connectNewSession")}
-            </h3>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
+              <h3 id="ssh-session-modal-title" style={{ fontSize: "16px", fontWeight: 600, margin: 0, color: "hsl(var(--foreground))" }}>
+                {editingSessionId ? t("editSession") : t("connectNewSession")}
+              </h3>
+              <button
+                type="button"
+                onClick={() => { setShowCreateModal(false); resetSessionForm(); }}
+                className="shadcn-btn shadcn-btn-ghost"
+                style={{ width: "28px", height: "28px", padding: 0, color: "hsl(var(--muted-foreground))" }}
+                aria-label={t("cancelBtn")}
+              >
+                <X size={16} />
+              </button>
+            </div>
 
             {connectError && (
               <div style={{
@@ -1164,7 +1288,7 @@ export default function App() {
               <label style={{ fontSize: "12px", color: "hsl(var(--muted-foreground))" }}>{t("sessionName")}</label>
               <input
                 type="text"
-                placeholder="e.g. Production Web Server"
+                placeholder={t("sessionNamePlaceholder")}
                 value={sessionNameInput}
                 onChange={e => setSessionNameInput(e.target.value)}
                 className="shadcn-input"
@@ -1194,14 +1318,23 @@ export default function App() {
                   onChange={e => setPortInput(e.target.value)}
                   className="shadcn-input"
                 />
-                <div style={{ display: "flex", gap: "4px" }}>
+                <div style={{ display: "flex", gap: "5px", marginTop: "2px" }}>
                   {["22", "2222", "2200"].map(p => (
                     <button
                       key={p}
                       type="button"
                       onClick={() => setPortInput(p)}
-                      className="shadcn-btn shadcn-btn-ghost"
-                      style={{ padding: "1px 5px", height: "18px", fontSize: "10px", color: portInput === p ? "hsl(var(--foreground))" : "hsl(var(--muted-foreground))", fontWeight: portInput === p ? 700 : 400 }}
+                      style={{
+                        padding: "2px 7px",
+                        height: "22px",
+                        fontSize: "11px",
+                        borderRadius: "999px",
+                        cursor: "pointer",
+                        border: portInput === p ? "1px solid rgba(45, 212, 191, 0.55)" : "1px solid rgba(148, 163, 184, 0.22)",
+                        background: portInput === p ? "rgba(45, 212, 191, 0.16)" : "rgba(30, 41, 59, 0.7)",
+                        color: portInput === p ? "#5eead4" : "#cbd5e1",
+                        fontWeight: portInput === p ? 650 : 500,
+                      }}
                     >
                       :{p}
                     </button>
@@ -1332,26 +1465,28 @@ export default function App() {
                   gap: "8px",
                 }}>
                   <span style={{ lineHeight: "1.4" }}>{t("proxyEnabledHint")}</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowCreateModal(false);
-                      window.dispatchEvent(new CustomEvent("open-desktop-settings"));
-                    }}
-                    style={{
-                      background: "transparent",
-                      border: "none",
-                      color: "hsl(var(--primary))",
-                      fontSize: "11px",
-                      cursor: "pointer",
-                      padding: "2px 4px",
-                      textDecoration: "underline",
-                      whiteSpace: "nowrap",
-                      fontWeight: 600,
-                    }}
-                  >
-                    {t("goToSettings")}
-                  </button>
+                  {window.sshMcpDesktop && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowCreateModal(false);
+                        window.dispatchEvent(new CustomEvent("open-desktop-settings"));
+                      }}
+                      style={{
+                        background: "transparent",
+                        border: "none",
+                        color: "hsl(var(--primary))",
+                        fontSize: "11px",
+                        cursor: "pointer",
+                        padding: "2px 4px",
+                        textDecoration: "underline",
+                        whiteSpace: "nowrap",
+                        fontWeight: 600,
+                      }}
+                    >
+                      {t("goToSettings")}
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -1576,21 +1711,6 @@ function SelectedSessionView({ session, lang, onEdit }: SelectedSessionViewProps
       {/* Buttons */}
       <div style={{ display: 'flex', gap: '8px' }}>
         <button
-          onClick={() => window.dispatchEvent(new CustomEvent('open-monitor', { detail: { sessionId: session.id } }))}
-          className="context-action"
-          style={{
-            padding: '6px 12px',
-            fontSize: '12px',
-            height: '32px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px'
-          }}
-          title={t("tabMonitor")}
-        >
-          <Activity size={14} /> {t("tabMonitor")}
-        </button>
-        <button
           onClick={() => onEdit(session)}
           className="context-action"
           style={{
@@ -1610,9 +1730,9 @@ function InlineInfoItem({ label, value, iconType }: { label: string; value: stri
   const getIcon = () => {
     switch (iconType) {
       case 'host':
-        return <span style={{ fontSize: '12px' }}>🖥️</span>;
+        return <Server size={13} style={{ color: "#2dd4bf", flexShrink: 0 }} />;
       case 'auth':
-        return <span style={{ fontSize: '12px' }}>🛡️</span>;
+        return <ShieldCheck size={13} style={{ color: "#38bdf8", flexShrink: 0 }} />;
       default:
         return null;
     }

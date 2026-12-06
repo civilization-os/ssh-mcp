@@ -114,7 +114,7 @@ export function McpSetupControl({ collapsed, lang }: { collapsed: boolean; lang:
               <div className="mcp-setup-heading">
                 <span><Bot size={21} /></span>
                 <div>
-                  <p>{zh ? "AGENT CONNECTION" : "AGENT CONNECTION"}</p>
+                  <p>{zh ? "Agent 连接" : "AGENT CONNECTION"}</p>
                   <h2 id="mcp-setup-title">{zh ? "把 SSH 能力接入你的 AI" : "Connect SSH capabilities to your AI"}</h2>
                 </div>
               </div>

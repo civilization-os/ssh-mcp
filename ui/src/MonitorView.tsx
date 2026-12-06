@@ -280,7 +280,7 @@ export function MonitorView({ sessionId, lang }: MonitorViewProps) {
               <h3>{t("processes")}</h3>
               <p>{t("monitorProcessesHint")} ({filteredProcesses.length})</p>
             </div>
-            <div style={{ position: "relative", width: "190px" }}>
+            <div style={{ position: "relative", width: "210px" }}>
               <Search size={12} style={{ position: "absolute", left: "8px", top: "50%", transform: "translateY(-50%)", color: "#94a3b8" }} />
               <input
                 type="text"

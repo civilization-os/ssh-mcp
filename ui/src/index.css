@@ -328,9 +328,23 @@ table th,
   color: #8fa3b8;
 }
 
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(4, 10, 18, 0.72);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: clamp(56px, 12vh, 120px) 16px 24px;
+  z-index: 1200;
+}
+
 .cmd-palette-dialog {
   width: min(540px, 92vw);
-  margin-top: -12vh;
+  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
   background: #0c141d;
   border: 1px solid #223244;
   border-radius: 10px;
