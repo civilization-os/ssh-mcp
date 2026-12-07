@@ -33,6 +33,284 @@
   --radius: 0.5rem;
 }
 
+/* Midnight Carbon Theme */
+[data-theme="midnight"] {
+  --background: 225 18% 4%;
+  --foreground: 240 5% 96%;
+  --card: 225 14% 7%;
+  --card-foreground: 240 5% 96%;
+  --popover: 225 14% 7%;
+  --popover-foreground: 240 5% 96%;
+  --primary: 213 94% 68%;
+  --primary-foreground: 225 18% 4%;
+  --secondary: 240 6% 14%;
+  --secondary-foreground: 240 5% 96%;
+  --muted: 240 6% 14%;
+  --muted-foreground: 240 5% 64%;
+  --accent: 213 40% 16%;
+  --accent-foreground: 213 94% 72%;
+  --border: 240 6% 17%;
+  --input: 240 6% 17%;
+  --ring: 213 94% 68%;
+}
+
+/* Amber Ops Theme */
+[data-theme="amber"] {
+  --background: 30 22% 6%;
+  --foreground: 38 33% 95%;
+  --card: 30 18% 9%;
+  --card-foreground: 38 33% 95%;
+  --popover: 30 18% 9%;
+  --popover-foreground: 38 33% 95%;
+  --primary: 38 92% 50%;
+  --primary-foreground: 30 22% 6%;
+  --secondary: 30 14% 16%;
+  --secondary-foreground: 38 33% 95%;
+  --muted: 30 14% 16%;
+  --muted-foreground: 32 14% 62%;
+  --accent: 36 45% 17%;
+  --accent-foreground: 43 96% 58%;
+  --border: 30 14% 19%;
+  --input: 30 14% 19%;
+  --ring: 38 92% 50%;
+}
+
+/* Daylight Light Theme */
+[data-theme="daylight"] {
+  --background: 214 32% 96%;
+  --foreground: 222 47% 11%;
+  --card: 0 0% 100%;
+  --card-foreground: 222 47% 11%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 222 47% 11%;
+  --primary: 173 80% 34%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 214 28% 92%;
+  --secondary-foreground: 222 47% 15%;
+  --muted: 214 28% 92%;
+  --muted-foreground: 215 16% 42%;
+  --accent: 173 45% 90%;
+  --accent-foreground: 173 80% 26%;
+  --border: 214 22% 84%;
+  --input: 214 22% 84%;
+  --ring: 173 80% 34%;
+}
+
+[data-theme="midnight"] .command-rail,
+[data-theme="midnight"] .session-context-bar,
+[data-theme="midnight"] .terminal-toolbar,
+[data-theme="midnight"] .cmd-palette-dialog {
+  background: #0b0c10;
+  border-color: #20222a;
+}
+
+[data-theme="midnight"] .workspace-panel,
+[data-theme="midnight"] .app-shell {
+  background: #07080a;
+}
+
+[data-theme="amber"] .command-rail,
+[data-theme="amber"] .session-context-bar,
+[data-theme="amber"] .terminal-toolbar,
+[data-theme="amber"] .cmd-palette-dialog {
+  background: #14110d;
+  border-color: #2c241b;
+}
+
+[data-theme="amber"] .workspace-panel,
+[data-theme="amber"] .app-shell {
+  background: #0f0d0a;
+}
+
+[data-theme="daylight"] .app-shell,
+[data-theme="daylight"] .workspace-panel {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+[data-theme="daylight"] .command-rail {
+  background: #ffffff;
+  border-right-color: #cbd5e1;
+  color: #0f172a;
+}
+
+[data-theme="daylight"] .session-context-bar,
+[data-theme="daylight"] .terminal-toolbar {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+[data-theme="daylight"] .session-card {
+  background: #f8fafc;
+  border-color: #e2e8f0;
+  color: #0f172a;
+}
+
+[data-theme="daylight"] .session-card.is-selected {
+  background: #ecfeff;
+  border-color: #0d9488;
+}
+
+[data-theme="daylight"] .session-card-title strong,
+[data-theme="daylight"] .context-session-name,
+[data-theme="daylight"] .rail-workspace-copy strong,
+[data-theme="daylight"] .workspace-empty h2 {
+  color: #0f172a;
+}
+
+[data-theme="daylight"] .cmd-palette-trigger,
+[data-theme="daylight"] .rail-language,
+[data-theme="daylight"] .rail-collapse,
+[data-theme="daylight"] .context-action {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+
+[data-theme="daylight"] .cmd-palette-dialog {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.18);
+}
+
+[data-theme="daylight"] .cmd-palette-input-row {
+  border-bottom-color: #e2e8f0;
+}
+
+[data-theme="daylight"] .cmd-palette-input-row input,
+[data-theme="daylight"] .cmd-palette-item {
+  color: #0f172a;
+}
+
+[data-theme="daylight"] .cmd-palette-item.is-selected,
+[data-theme="daylight"] .cmd-palette-item:hover {
+  background: rgba(13, 148, 136, 0.12);
+  color: #0f172a;
+}
+
+[data-theme="daylight"] .monitor-panel,
+[data-theme="daylight"] .monitor-chart-card,
+[data-theme="daylight"] .monitor-stat-card,
+[data-theme="daylight"] .sftp-table-card,
+[data-theme="daylight"] .sftp-toolbar {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+[data-theme="daylight"] .desktop-titlebar {
+  background: #ffffff;
+  border-bottom-color: #cbd5e1;
+  color: #0f172a;
+}
+
+[data-theme="daylight"] .terminal-stage,
+[data-theme="daylight"] .xterm,
+[data-theme="daylight"] .xterm-viewport,
+[data-theme="daylight"] .xterm-screen {
+  background-color: #f8fafc !important;
+}
+
+[data-theme="daylight"] .rail-nav-item {
+  color: #334155;
+}
+
+[data-theme="daylight"] .rail-nav-item:hover {
+  color: #0f172a;
+  background: rgba(15, 23, 42, 0.06);
+}
+
+[data-theme="daylight"] .rail-nav-item.is-active {
+  color: #0f766e !important;
+  font-weight: 650;
+}
+
+[data-theme="daylight"] .rail-section-heading,
+[data-theme="daylight"] .rail-version,
+[data-theme="daylight"] .session-card-title small,
+[data-theme="daylight"] .session-card-foot {
+  color: #475569;
+}
+
+[data-theme="daylight"] .rail-add-button,
+[data-theme="daylight"] .mcp-setup-entry button,
+[data-theme="daylight"] .desktop-settings-entry button {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+[data-theme="daylight"] .rail-add-button:hover,
+[data-theme="daylight"] .mcp-setup-entry button:hover,
+[data-theme="daylight"] .desktop-settings-entry button:hover {
+  background: #e2e8f0;
+  border-color: #0d9488;
+  color: #0f172a;
+}
+
+[data-theme="daylight"] .terminal-tab-pill {
+  color: #475569;
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+}
+
+[data-theme="daylight"] .terminal-tab-pill.is-active {
+  background: #e6fffa;
+  color: #0f766e !important;
+  border-color: #0d9488;
+  font-weight: 600;
+}
+
+[data-theme="daylight"] .terminal-tab-pill.is-active .terminal-tab-title,
+[data-theme="daylight"] .terminal-tab-pill.is-active .terminal-tab-x {
+  color: #0f766e !important;
+}
+
+[data-theme="daylight"] .terminal-tab-new,
+[data-theme="daylight"] .terminal-actions-right button,
+[data-theme="daylight"] .terminal-toolbar-btn,
+[data-theme="daylight"] .terminal-status-badge {
+  color: #334155 !important;
+  border-color: #cbd5e1 !important;
+  background: #f8fafc !important;
+}
+
+[data-theme="daylight"] .terminal-tab-new:hover,
+[data-theme="daylight"] .terminal-actions-right button:hover {
+  background: #e2e8f0 !important;
+  color: #0f172a !important;
+}
+
+.theme-swatch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.theme-swatch-btn {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  padding: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.theme-swatch-btn:hover {
+  transform: scale(1.15);
+}
+
+.theme-swatch-btn.is-active {
+  border-color: hsl(var(--foreground));
+  transform: scale(1.12);
+}
+
 * {
   box-sizing: border-box;
 }
@@ -2795,4 +3073,493 @@ table th,
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(-4px); }
   to { opacity: 1; transform: translateY(0); }
+}
+
+
+/* ==========================================================================
+   Daylight Light Theme — Full End-to-End Overrides (placed last for cascade)
+   ========================================================================== */
+
+[data-theme="daylight"] .desktop-titlebar {
+  background: #ffffff;
+  border-bottom-color: #cbd5e1;
+  color: #0f172a;
+}
+
+[data-theme="daylight"] .desktop-titlebar-wordmark strong,
+[data-theme="daylight"] .desktop-titlebar-context-copy strong {
+  color: #0f172a;
+}
+
+[data-theme="daylight"] .desktop-titlebar-wordmark em,
+[data-theme="daylight"] .desktop-titlebar-context-copy small,
+[data-theme="daylight"] .desktop-titlebar-version {
+  color: #475569;
+}
+
+[data-theme="daylight"] .desktop-titlebar-status {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+
+[data-theme="daylight"] .desktop-titlebar-status.is-enabled {
+  background: #ecfeff;
+  border-color: #0d9488;
+  color: #0f766e;
+}
+
+[data-theme="daylight"] .app-shell,
+[data-theme="daylight"] .workspace-panel,
+[data-theme="daylight"] .terminal-page,
+[data-theme="daylight"] .monitor-page,
+[data-theme="daylight"] .sftp-page {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+[data-theme="daylight"] .command-rail {
+  background: #ffffff;
+  border-right-color: #cbd5e1;
+  color: #0f172a;
+}
+
+[data-theme="daylight"] .desktop-mcp-card {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+[data-theme="daylight"] .desktop-mcp-card strong,
+[data-theme="daylight"] .mcp-setup-entry strong,
+[data-theme="daylight"] .desktop-settings-entry strong {
+  color: #0f172a;
+}
+
+[data-theme="daylight"] .desktop-mcp-card small,
+[data-theme="daylight"] .mcp-setup-entry small,
+[data-theme="daylight"] .desktop-settings-entry small {
+  color: #475569;
+}
+
+[data-theme="daylight"] .terminal-toolbar,
+[data-theme="daylight"] .terminal-quick-cmds-bar {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+[data-theme="daylight"] .terminal-shell-frame,
+[data-theme="daylight"] .terminal-container,
+[data-theme="daylight"] .terminal-stage,
+[data-theme="daylight"] .xterm,
+[data-theme="daylight"] .xterm-viewport,
+[data-theme="daylight"] .xterm-screen {
+  background: #f8fafc !important;
+  background-color: #f8fafc !important;
+}
+
+[data-theme="daylight"] .terminal-shell-frame {
+  border-color: #cbd5e1;
+}
+
+[data-theme="daylight"] .terminal-btn-group,
+[data-theme="daylight"] .terminal-font-stepper,
+[data-theme="daylight"] .terminal-badge-group {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+}
+
+[data-theme="daylight"] .terminal-action-btn,
+[data-theme="daylight"] .terminal-font-btn,
+[data-theme="daylight"] .terminal-font-value,
+[data-theme="daylight"] .terminal-toggle,
+[data-theme="daylight"] .terminal-cmd-chip,
+[data-theme="daylight"] .terminal-size-badge,
+[data-theme="daylight"] .terminal-heartbeat-badge {
+  color: #334155 !important;
+  border-color: #cbd5e1;
+  background: #f8fafc;
+}
+
+[data-theme="daylight"] .terminal-action-btn:hover,
+[data-theme="daylight"] .terminal-font-btn:hover,
+[data-theme="daylight"] .terminal-cmd-chip:hover {
+  background: #e2e8f0;
+  color: #0f172a !important;
+}
+
+[data-theme="daylight"] .terminal-cmd-input {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+[data-theme="daylight"] .monitor-hero,
+[data-theme="daylight"] .monitor-chart-card,
+[data-theme="daylight"] .monitor-panel,
+[data-theme="daylight"] .monitor-stat-card,
+[data-theme="daylight"] .sftp-hero,
+[data-theme="daylight"] .sftp-toolbar,
+[data-theme="daylight"] .sftp-table-card,
+[data-theme="daylight"] .workspace-flow-card {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #0f172a;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+}
+
+[data-theme="daylight"] .monitor-hero h2,
+[data-theme="daylight"] .monitor-card-header h3,
+[data-theme="daylight"] .monitor-stat-card strong,
+[data-theme="daylight"] .monitor-sysrow strong,
+[data-theme="daylight"] .monitor-table td,
+[data-theme="daylight"] .sftp-table td,
+[data-theme="daylight"] .workspace-flow-card strong {
+  color: #0f172a;
+}
+
+[data-theme="daylight"] .monitor-hero p,
+[data-theme="daylight"] .monitor-card-header p,
+[data-theme="daylight"] .monitor-stat-card span,
+[data-theme="daylight"] .monitor-sysrow span,
+[data-theme="daylight"] .monitor-table th,
+[data-theme="daylight"] .sftp-table th {
+  color: #475569;
+}
+
+[data-theme="daylight"] .monitor-table tr,
+[data-theme="daylight"] .sftp-table tr,
+[data-theme="daylight"] .monitor-sysrow {
+  border-color: #e2e8f0;
+}
+
+[data-theme="daylight"] .sftp-row:hover {
+  background: #f1f5f9;
+}
+
+[data-theme="daylight"] .desktop-settings-dialog,
+[data-theme="daylight"] .mcp-setup-dialog {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #0f172a;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.18);
+}
+
+[data-theme="daylight"] .desktop-settings-dialog header,
+[data-theme="daylight"] .mcp-setup-dialog header {
+  border-bottom-color: #e2e8f0;
+}
+
+[data-theme="daylight"] .desktop-settings-card,
+[data-theme="daylight"] .mcp-setup-code {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+[data-theme="daylight"] .desktop-settings-dialog h2,
+[data-theme="daylight"] .desktop-settings-dialog h3,
+[data-theme="daylight"] .mcp-setup-dialog h2,
+[data-theme="daylight"] .mcp-setup-dialog h3 {
+  color: #0f172a;
+}
+
+[data-theme="daylight"] .desktop-settings-dialog p,
+[data-theme="daylight"] .desktop-settings-dialog small,
+[data-theme="daylight"] .mcp-setup-dialog p {
+  color: #475569;
+}
+
+[data-theme="daylight"] .desktop-proxy-modes button {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+
+[data-theme="daylight"] .desktop-proxy-modes button.is-active {
+  background: #0d9488;
+  border-color: #0d9488;
+  color: #ffffff;
+}
+
+[data-theme="daylight"] .desktop-proxy-fields input {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+
+/* Port preset pill buttons */
+.port-preset-chip {
+  padding: 2px 7px;
+  height: 22px;
+  font-size: 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(30, 41, 59, 0.7);
+  color: #cbd5e1;
+  font-weight: 500;
+  transition: all 0.15s ease;
+}
+
+.port-preset-chip.is-active {
+  border-color: rgba(45, 212, 191, 0.55);
+  background: rgba(45, 212, 191, 0.16);
+  color: #5eead4;
+  font-weight: 650;
+}
+
+/* Daylight Light Theme — Strong Surface Overrides for Gradient/Inline Dark Panels */
+[data-theme="daylight"] .shadcn-card {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+[data-theme="daylight"] .port-preset-chip {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+
+[data-theme="daylight"] .port-preset-chip:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+[data-theme="daylight"] .port-preset-chip.is-active {
+  background: #0d9488;
+  border-color: #0d9488;
+  color: #ffffff;
+}
+
+[data-theme="daylight"] .cmd-palette-trigger kbd,
+[data-theme="daylight"] .cmd-palette-input-row kbd {
+  background: #e2e8f0;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+
+[data-theme="daylight"] .sftp-page,
+[data-theme="daylight"] .monitor-page {
+  background: #f1f5f9 !important;
+  color: #0f172a !important;
+}
+
+[data-theme="daylight"] .sftp-hero,
+[data-theme="daylight"] .sftp-toolbar,
+[data-theme="daylight"] .sftp-table-card,
+[data-theme="daylight"] .monitor-hero,
+[data-theme="daylight"] .monitor-chart-card,
+[data-theme="daylight"] .monitor-panel,
+[data-theme="daylight"] .monitor-stat-card {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+[data-theme="daylight"] .sftp-toolbar button,
+[data-theme="daylight"] .sftp-toolbar input {
+  color: #0f172a;
+}
+
+[data-theme="daylight"] .sftp-table thead th {
+  background: #f8fafc !important;
+  color: #475569 !important;
+  border-bottom-color: #cbd5e1 !important;
+}
+
+[data-theme="daylight"] .sftp-table tbody td {
+  color: #0f172a;
+}
+
+[data-theme="daylight"] .mcp-setup-dialog,
+[data-theme="daylight"] .desktop-settings-dialog {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+[data-theme="daylight"] .mcp-setup-dialog h2,
+[data-theme="daylight"] .mcp-setup-dialog h3,
+[data-theme="daylight"] .mcp-setup-dialog strong,
+[data-theme="daylight"] .mcp-setup-steps li,
+[data-theme="daylight"] .mcp-setup-close {
+  color: #0f172a !important;
+}
+
+[data-theme="daylight"] .mcp-setup-dialog p,
+[data-theme="daylight"] .mcp-config-note,
+[data-theme="daylight"] .mcp-config-context {
+  color: #475569 !important;
+}
+
+[data-theme="daylight"] .mcp-config-code {
+  background: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+[data-theme="daylight"] .mcp-config-tabs button,
+[data-theme="daylight"] .mcp-setup-clients span {
+  background: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+  color: #334155 !important;
+}
+
+[data-theme="daylight"] .mcp-config-tabs button.is-active,
+[data-theme="daylight"] .mcp-config-tabs button[aria-selected="true"] {
+  background: #0d9488 !important;
+  border-color: #0d9488 !important;
+  color: #ffffff !important;
+}
+
+
+/* Daylight Light Theme — Deep Component Overrides (SFTP, Monitor, Connect AI) */
+[data-theme="daylight"] .sftp-page h2,
+[data-theme="daylight"] .sftp-page h3,
+[data-theme="daylight"] .sftp-hero h2,
+[data-theme="daylight"] .sftp-summary,
+[data-theme="daylight"] .monitor-page h2,
+[data-theme="daylight"] .monitor-page h3,
+[data-theme="daylight"] .monitor-hero h2,
+[data-theme="daylight"] .monitor-card-header h3 {
+  color: #0f172a !important;
+}
+
+[data-theme="daylight"] .sftp-toolbar input,
+[data-theme="daylight"] .sftp-toolbar .shadcn-input,
+[data-theme="daylight"] .sftp-toolbar button:not(.shadcn-btn-primary),
+[data-theme="daylight"] .sftp-toolbar .shadcn-btn-outline,
+[data-theme="daylight"] .sftp-toolbar .shadcn-btn-ghost {
+  background: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+[data-theme="daylight"] .sftp-toolbar button:not(.shadcn-btn-primary):hover {
+  background: #e2e8f0 !important;
+}
+
+[data-theme="daylight"] .sftp-table tbody td,
+[data-theme="daylight"] .sftp-table tbody td span {
+  color: #1e293b !important;
+}
+
+[data-theme="daylight"] .monitor-sysrow {
+  background: #f8fafc !important;
+  border-color: #e2e8f0 !important;
+}
+
+[data-theme="daylight"] .monitor-sysrow span {
+  color: #475569 !important;
+}
+
+[data-theme="daylight"] .monitor-sysrow strong {
+  color: #0f172a !important;
+}
+
+[data-theme="daylight"] .monitor-table-wrap,
+[data-theme="daylight"] .monitor-table,
+[data-theme="daylight"] .monitor-table thead,
+[data-theme="daylight"] .monitor-table tbody,
+[data-theme="daylight"] .monitor-table tr {
+  background: #ffffff !important;
+  color: #0f172a !important;
+}
+
+[data-theme="daylight"] .monitor-table th {
+  background: #f8fafc !important;
+  color: #475569 !important;
+  border-bottom-color: #cbd5e1 !important;
+}
+
+[data-theme="daylight"] .monitor-table td {
+  color: #0f172a !important;
+  border-bottom-color: #e2e8f0 !important;
+}
+
+[data-theme="daylight"] .mcp-setup-dialog,
+[data-theme="daylight"] .mcp-setup-dialog header,
+[data-theme="daylight"] .mcp-setup-grid,
+[data-theme="daylight"] .mcp-setup-grid > div,
+[data-theme="daylight"] .mcp-setup-grid > section,
+[data-theme="daylight"] .mcp-setup-steps li,
+[data-theme="daylight"] .mcp-config-note {
+  background: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+}
+
+[data-theme="daylight"] .mcp-setup-steps li,
+[data-theme="daylight"] .mcp-config-note {
+  background: #f8fafc !important;
+}
+
+[data-theme="daylight"] .mcp-config-code,
+[data-theme="daylight"] .mcp-config-code code {
+  background: #f8fafc !important;
+  color: #0f172a !important;
+}
+
+[data-theme="daylight"] .mcp-setup-close {
+  background: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+
+/* Daylight Light Theme — Final Catch-All for SFTP Path Bar & Connect AI Sub-Panels */
+[data-theme="daylight"] .sftp-toolbar > div,
+[data-theme="daylight"] .sftp-toolbar > form {
+  background: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+[data-theme="daylight"] .mcp-setup-dialog,
+[data-theme="daylight"] .mcp-setup-grid,
+[data-theme="daylight"] .mcp-setup-grid > *,
+[data-theme="daylight"] .mcp-setup-dialog aside,
+[data-theme="daylight"] .mcp-setup-dialog article,
+[data-theme="daylight"] .mcp-setup-dialog section,
+[data-theme="daylight"] .mcp-config-tabs {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+[data-theme="daylight"] .mcp-setup-dialog pre,
+[data-theme="daylight"] .mcp-setup-dialog code {
+  background: #f8fafc !important;
+  color: #0f172a !important;
+}
+
+[data-theme="daylight"] .mcp-setup-dialog span,
+[data-theme="daylight"] .mcp-setup-dialog small,
+[data-theme="daylight"] .mcp-setup-dialog a {
+  color: #334155 !important;
+}
+
+[data-theme="daylight"] .mcp-setup-dialog .shadcn-btn-primary,
+[data-theme="daylight"] .mcp-setup-dialog .shadcn-btn-primary span,
+[data-theme="daylight"] .mcp-config-tabs button.is-active,
+[data-theme="daylight"] .mcp-config-tabs button[aria-selected="true"] {
+  color: #ffffff !important;
+}
+
+[data-theme="daylight"] .sftp-toolbar div,
+[data-theme="daylight"] .sftp-toolbar form {
+  background: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+[data-theme="daylight"] .mcp-setup-clients,
+[data-theme="daylight"] .mcp-setup-clients * {
+  background: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
 }

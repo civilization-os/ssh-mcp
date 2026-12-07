@@ -631,6 +631,50 @@ async function installDownloadedUpdate(): Promise<void> {
   quitAndInstallUpdate();
 }
 
+async function testApplicationProxy(value: unknown): Promise<{ ok: boolean; latencyMs?: number; error?: string }> {
+  if (!value || typeof value !== "object") throw new TypeError("Proxy settings are required.");
+  const input = value as Partial<RendererProxySettings>;
+  const next = normalizeProxySettings(input);
+  const suppliedPassword = typeof input.password === "string" ? input.password : "";
+  const clearPassword = input.clearPassword === true || !next.username;
+  const effectivePassword = clearPassword ? "" : suppliedPassword || proxyPassword;
+
+  let systemProxyUrl: string | undefined;
+  if (next.mode === "system") {
+    try {
+      const proxyStr = await session.defaultSession.resolveProxy("https://github.com");
+      if (proxyStr && !proxyStr.startsWith("DIRECT")) {
+        const match = proxyStr.match(/(?:PROXY|SOCKS5|SOCKS)\s+([^;\s]+)/i);
+        if (match) {
+          const proto = proxyStr.toUpperCase().includes("SOCKS") ? "socks5" : "http";
+          systemProxyUrl = `${proto}://${match[1]}`;
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  const response = await fetch(`http://127.0.0.1:${desktopPort}/api/desktop/proxy-test`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${desktopToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      mode: next.mode,
+      url: next.url,
+      systemProxyUrl,
+      username: next.username,
+      password: effectivePassword,
+    }),
+  });
+  if (!response.ok) {
+    return { ok: false, error: `Core proxy test failed (${response.status})` };
+  }
+  return await response.json() as { ok: boolean; latencyMs?: number; error?: string };
+}
+
 function registerIpcHandlers(): void {
   ipcMain.handle("desktop:get-state", () => getRendererState());
   ipcMain.handle("desktop:set-mcp-enabled", (_event, enabled: unknown) => {
@@ -639,6 +683,7 @@ function registerIpcHandlers(): void {
   });
   ipcMain.handle("desktop:get-settings", () => getApplicationSettings());
   ipcMain.handle("desktop:set-proxy", (_event, value: unknown) => setApplicationProxy(value));
+  ipcMain.handle("desktop:test-proxy", (_event, value: unknown) => testApplicationProxy(value));
   ipcMain.handle("desktop:set-auto-check-updates", (_event, value: unknown) => setAutoCheckUpdates(value));
   ipcMain.handle("desktop:get-update-state", () => getUpdateState());
   ipcMain.handle("desktop:check-for-updates", () => checkForUpdates());

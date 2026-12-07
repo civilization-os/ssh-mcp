@@ -956,15 +956,22 @@ export async function sshConnect(creds: Partial<SshCredentials>, timeoutMs: numb
   if (creds.proxyEnabled) {
     const targetHost = creds.host ?? "localhost";
     const targetPort = creds.port ?? 22;
-    const resolved = resolveEffectiveProxy(targetHost);
+    const customProxyUrl = normalizeOptionalString(creds.proxyUrl);
 
-    if (resolved.error) {
-      throw new Error(resolved.error);
-    }
-
-    if (!resolved.bypass && resolved.proxyUrl) {
-      proxySocket = await createProxySocket(resolved.proxyUrl, targetHost, targetPort, timeoutMs);
+    if (customProxyUrl) {
+      proxySocket = await createProxySocket(customProxyUrl, targetHost, targetPort, timeoutMs);
       config.sock = proxySocket;
+    } else {
+      const resolved = resolveEffectiveProxy(targetHost);
+
+      if (resolved.error) {
+        throw new Error(resolved.error);
+      }
+
+      if (!resolved.bypass && resolved.proxyUrl) {
+        proxySocket = await createProxySocket(resolved.proxyUrl, targetHost, targetPort, timeoutMs);
+        config.sock = proxySocket;
+      }
     }
   }
 

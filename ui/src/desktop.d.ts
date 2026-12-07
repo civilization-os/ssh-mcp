@@ -45,6 +45,7 @@ interface SshMcpDesktopApi {
   setMcpEnabled(enabled: boolean): Promise<SshMcpDesktopState>;
   getSettings(): Promise<SshMcpApplicationSettings>;
   setProxy(settings: SshMcpProxySettings): Promise<SshMcpApplicationSettings>;
+  testProxy?(settings: SshMcpProxySettings): Promise<{ ok: boolean; latencyMs?: number; error?: string }>;
   setAutoCheckUpdates(enabled: boolean): Promise<SshMcpApplicationSettings>;
   getUpdateState(): Promise<SshMcpUpdateState>;
   checkForUpdates(): Promise<SshMcpUpdateState>;

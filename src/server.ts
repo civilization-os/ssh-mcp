@@ -6,7 +6,7 @@ import { fileURLToPath } from "url";
 import sirv from "sirv";
 import { WebSocketServer, WebSocket, createWebSocketStream } from "ws";
 import type { SFTPWrapper } from "ssh2";
-import { listSessions, disconnectSession, deleteSession, resolveClient, setGlobalProxyConfig, listKnownHosts, removeKnownHost } from "./session.js";
+import { listSessions, disconnectSession, deleteSession, resolveClient, setGlobalProxyConfig, listKnownHosts, removeKnownHost, createProxySocket } from "./session.js";
 import {
   attachWsToShell,
   detachWsFromShell,
@@ -130,7 +130,7 @@ function sanitizeUploadFilename(rawFilename: string | undefined): string {
   return base;
 }
 
-let SERVER_VERSION = "2.5.16";
+let SERVER_VERSION = "2.5.17";
 try {
   const pkgPath = path.join(__dirname, "..", "package.json");
   const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8"));
@@ -251,6 +251,60 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
         const message = error instanceof Error ? error.message : "Invalid request";
         res.writeHead(status, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ error: message }));
+      }
+      return;
+    }
+
+    if (url.pathname === "/api/desktop/proxy-test" && req.method === "POST") {
+      try {
+        const payload = await readJsonBody<{
+          mode?: "system" | "direct" | "fixed";
+          url?: string;
+          systemProxyUrl?: string;
+          username?: string;
+          password?: string;
+          targetHost?: string;
+          targetPort?: number;
+        }>(req, 32 * 1024);
+
+        const targetHost = payload.targetHost?.trim() || "github.com";
+        const targetPort = payload.targetPort || 443;
+        const started = Date.now();
+
+        if (payload.mode === "direct") {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: true, mode: "direct", latencyMs: 0 }));
+          return;
+        }
+
+        const rawProxy = payload.mode === "system" ? payload.systemProxyUrl : payload.url;
+        if (!rawProxy || !rawProxy.trim()) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({
+            ok: false,
+            error: payload.mode === "system"
+              ? "No system proxy detected on this machine."
+              : "Proxy URL is required.",
+          }));
+          return;
+        }
+
+        let proxyUrlStr = rawProxy.trim();
+        if (!proxyUrlStr.includes("://")) proxyUrlStr = `http://${proxyUrlStr}`;
+        const parsed = new URL(proxyUrlStr);
+        if (payload.username && !parsed.username) parsed.username = encodeURIComponent(payload.username);
+        if (payload.password && !parsed.password) parsed.password = encodeURIComponent(payload.password);
+
+        const sock = await createProxySocket(parsed, targetHost, targetPort, 8000);
+        const latencyMs = Date.now() - started;
+        sock.destroy();
+
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true, latencyMs, target: `${targetHost}:${targetPort}` }));
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Proxy test failed";
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: message }));
       }
       return;
     }
@@ -503,9 +557,10 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
     if (sftpListMatch && req.method === "GET") {
       const sessionId = sftpListMatch[1];
       const targetPath = url.searchParams.get("path") || "/";
+      const sudoUser = url.searchParams.get("sudoUser")?.trim() || undefined;
       try {
         const { listDirEntries } = await import("./handlers/sftp.js");
-        const entries = await listDirEntries({ sessionId, path: targetPath });
+        const entries = await listDirEntries({ sessionId, path: targetPath, sudoUser });
         const filesList = entries.map(entry => ({
           name: entry.name,
           type: entry.type,
@@ -528,9 +583,10 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
     if (sftpDeleteMatch && req.method === "DELETE") {
       const sessionId = sftpDeleteMatch[1];
       const path = url.searchParams.get("path") || "";
+      const sudoUser = url.searchParams.get("sudoUser")?.trim() || undefined;
       try {
         const { handleDelete } = await import("./handlers/sftp.js");
-        const result = await handleDelete({ sessionId, path }) as any;
+        const result = await handleDelete({ sessionId, path, sudoUser }) as any;
         res.writeHead(result.isError ? 400 : 200, { "Content-Type": "application/json" });
         res.end(JSON.stringify(result));
       } catch (err: any) {
@@ -544,10 +600,11 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
     const sftpRenameMatch = url.pathname.match(/^\/api\/sessions\/([^\/]+)\/sftp\/rename$/);
     if (sftpRenameMatch && req.method === "POST") {
       const sessionId = sftpRenameMatch[1];
+      const sudoUser = url.searchParams.get("sudoUser")?.trim() || undefined;
       try {
         const { oldPath, newPath } = await readJsonBody<{ oldPath: string; newPath: string }>(req, 64 * 1024);
         const { handleRename } = await import("./handlers/sftp.js");
-        const result = await handleRename({ sessionId, source: oldPath, dest: newPath }) as any;
+        const result = await handleRename({ sessionId, source: oldPath, dest: newPath, sudoUser }) as any;
         res.writeHead(result.isError ? 400 : 200, { "Content-Type": "application/json" });
         res.end(JSON.stringify(result));
       } catch (err: any) {
@@ -562,10 +619,11 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
     const sftpMkdirMatch = url.pathname.match(/^\/api\/sessions\/([^\/]+)\/sftp\/mkdir$/);
     if (sftpMkdirMatch && req.method === "POST") {
       const sessionId = sftpMkdirMatch[1];
+      const sudoUser = url.searchParams.get("sudoUser")?.trim() || undefined;
       try {
         const { path: mkPath } = await readJsonBody<{ path: string }>(req, 64 * 1024);
         const { handleMkdir } = await import("./handlers/sftp.js");
-        const result = await handleMkdir({ sessionId, path: mkPath }) as any;
+        const result = await handleMkdir({ sessionId, path: mkPath, sudoUser }) as any;
         res.writeHead(result.isError ? 400 : 200, { "Content-Type": "application/json" });
         res.end(JSON.stringify(result));
       } catch (err: any) {
@@ -581,10 +639,66 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
     if (sftpDownloadMatch && req.method === "GET") {
       const sessionId = sftpDownloadMatch[1];
       const filePath = url.searchParams.get("path") || "";
+      const sudoUser = url.searchParams.get("sudoUser")?.trim() || undefined;
       const fileName = path.posix.basename(filePath) || "download";
       if (!filePath) {
         res.writeHead(400, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ isError: true, error: "Path is required" }));
+        return;
+      }
+
+      if (sudoUser) {
+        try {
+          const { validateSudoUser, escapePosixArg } = await import("./handlers/sftp.js");
+          const safeUser = validateSudoUser(sudoUser)!;
+          const escapedFile = escapePosixArg(filePath);
+          await resolveClient({ sessionId }, async client => {
+            return new Promise<void>((resolve, reject) => {
+              const cmd = `sudo -n -u ${escapePosixArg(safeUser)} cat -- ${escapedFile}`;
+              client.exec(cmd, (execErr, channel) => {
+                if (execErr) return reject(execErr);
+                let stderr = "";
+                let headersSent = false;
+
+                channel.stderr.on("data", (d: Buffer) => { stderr += d.toString("utf-8"); });
+                channel.on("data", (chunk: Buffer) => {
+                  if (!headersSent) {
+                    headersSent = true;
+                    res.writeHead(200, {
+                      "Content-Type": "application/octet-stream",
+                      "Content-Disposition": `attachment; filename="${encodeURIComponent(fileName)}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+                    });
+                  }
+                  if (!res.write(chunk)) {
+                    channel.pause();
+                    res.once("drain", () => channel.resume());
+                  }
+                });
+                req.on("close", () => { try { channel.close(); } catch {} });
+                channel.on("close", (code: number) => {
+                  if (code !== 0 && !headersSent) {
+                    reject(new Error(stderr.trim() || `sudo cat exited with code ${code}`));
+                  } else {
+                    if (!headersSent) {
+                      res.writeHead(200, {
+                        "Content-Type": "application/octet-stream",
+                        "Content-Disposition": `attachment; filename="${encodeURIComponent(fileName)}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+                        "Content-Length": 0,
+                      });
+                    }
+                    res.end(() => resolve());
+                  }
+                });
+                channel.on("error", reject);
+              });
+            });
+          });
+        } catch (err: any) {
+          if (!res.headersSent) {
+            res.writeHead(500, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ isError: true, error: err.message || "Sudo download failed" }));
+          }
+        }
         return;
       }
 
@@ -610,30 +724,135 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
                   "Content-Length": stats.size,
                 });
 
-                const readStream = sftp.createReadStream(filePath);
-
-                readStream.on("error", (streamErr: any) => {
-                  try { sftp.end(); } catch {}
-                  if (!res.headersSent) {
-                    res.writeHead(500, { "Content-Type": "application/json" });
-                    res.end(JSON.stringify({ isError: true, error: streamErr.message }));
-                  } else {
-                    res.destroy(streamErr);
-                  }
-                  reject(streamErr);
-                });
-
-                req.on("close", () => {
-                  readStream.destroy();
-                  try { sftp.end(); } catch {}
-                });
-
-                readStream.on("end", () => {
+                if (stats.size === 0) {
+                  res.end();
                   try { sftp.end(); } catch {}
                   resolve();
-                });
+                  return;
+                }
 
-                readStream.pipe(res);
+                // High-throughput pipelined SFTP reader (32 concurrent x 64KB sliding window)
+                // Eliminates serial 32KB RTT bottleneck of default sftp.createReadStream()
+                const CHUNK_SIZE = 64 * 1024;
+                const MAX_IN_FLIGHT = 32;
+                const totalSize = stats.size;
+
+                sftp.open(filePath, "r", (openErr, handle) => {
+                  if (openErr) {
+                    try { sftp.end(); } catch {}
+                    if (!res.headersSent) {
+                      res.writeHead(500, { "Content-Type": "application/json" });
+                      res.end(JSON.stringify({ isError: true, error: openErr.message }));
+                    } else {
+                      res.destroy(openErr);
+                    }
+                    return reject(openErr);
+                  }
+
+                  let nextReadOffset = 0;
+                  let nextWriteOffset = 0;
+                  let inFlight = 0;
+                  let paused = false;
+                  let finished = false;
+                  const readyChunks = new Map<number, Buffer>();
+
+                  const cleanup = () => {
+                    req.off("close", onClientAbort);
+                    res.off("drain", onDrain);
+                    sftp.close(handle, () => {
+                      try { sftp.end(); } catch {}
+                    });
+                  };
+
+                  const fail = (streamErr: Error) => {
+                    if (finished) return;
+                    finished = true;
+                    readyChunks.clear();
+                    cleanup();
+                    if (!res.headersSent) {
+                      res.writeHead(500, { "Content-Type": "application/json" });
+                      res.end(JSON.stringify({ isError: true, error: streamErr.message }));
+                    } else if (!res.destroyed) {
+                      res.destroy(streamErr);
+                    }
+                    reject(streamErr);
+                  };
+
+                  const onClientAbort = () => {
+                    if (finished) return;
+                    finished = true;
+                    readyChunks.clear();
+                    cleanup();
+                    resolve();
+                  };
+
+                  const flushReady = () => {
+                    while (!finished && !paused && readyChunks.has(nextWriteOffset)) {
+                      const chunk = readyChunks.get(nextWriteOffset)!;
+                      readyChunks.delete(nextWriteOffset);
+                      nextWriteOffset += chunk.length;
+                      const ok = res.write(chunk);
+                      if (!ok) {
+                        paused = true;
+                        break;
+                      }
+                    }
+
+                    if (!finished && nextWriteOffset >= totalSize) {
+                      finished = true;
+                      cleanup();
+                      res.end(() => resolve());
+                      return;
+                    }
+
+                    if (!finished && !paused) {
+                      pumpReads();
+                    }
+                  };
+
+                  const onDrain = () => {
+                    paused = false;
+                    flushReady();
+                  };
+
+                  const pumpReads = () => {
+                    while (
+                      !finished &&
+                      !paused &&
+                      inFlight < MAX_IN_FLIGHT &&
+                      readyChunks.size < MAX_IN_FLIGHT * 2 &&
+                      nextReadOffset < totalSize
+                    ) {
+                      const offset = nextReadOffset;
+                      const length = Math.min(CHUNK_SIZE, totalSize - offset);
+                      nextReadOffset += length;
+                      inFlight += 1;
+
+                      const buf = Buffer.allocUnsafe(length);
+                      sftp.read(handle, buf, 0, length, offset, (readErr, bytesRead) => {
+                        inFlight -= 1;
+                        if (finished) return;
+                        if (readErr) {
+                          fail(readErr);
+                          return;
+                        }
+                        if (bytesRead <= 0) {
+                          // Unexpected EOF before stats.size
+                          finished = true;
+                          cleanup();
+                          res.end(() => resolve());
+                          return;
+                        }
+                        readyChunks.set(offset, bytesRead === length ? buf : buf.subarray(0, bytesRead));
+                        flushReady();
+                      });
+                    }
+                  };
+
+                  req.on("close", onClientAbort);
+                  res.on("drain", onDrain);
+                  pumpReads();
+                });
               });
             });
           });

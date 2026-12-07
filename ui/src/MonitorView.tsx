@@ -212,7 +212,7 @@ export function MonitorView({ sessionId, lang }: MonitorViewProps) {
             <button
               onClick={() => setIsPaused(!isPaused)}
               className="shadcn-btn shadcn-btn-outline"
-              style={{ height: "26px", padding: "0 8px", fontSize: "11px", gap: "4px", background: "#131e29", color: "#cbd5e1", border: "1px solid #243342" }}
+              style={{ height: "26px", padding: "0 8px", fontSize: "11px", gap: "4px", background: "hsl(var(--secondary))", color: "hsl(var(--foreground))", border: "1px solid hsl(var(--border))" }}
               title={isPaused ? t("monitorResume") : t("monitorPause")}
             >
               {isPaused ? <Play size={11} style={{ color: "#2dd4bf" }} /> : <Pause size={11} />}
@@ -288,7 +288,7 @@ export function MonitorView({ sessionId, lang }: MonitorViewProps) {
                 onChange={e => setProcFilter(e.target.value)}
                 placeholder={t("monitorFilterPlaceholder")}
                 className="shadcn-input"
-                style={{ width: "100%", height: "28px", paddingLeft: "26px", paddingRight: procFilter ? "24px" : "8px", fontSize: "11px", background: "#131e29", color: "#f8fafc", border: "1px solid #243342" }}
+                style={{ width: "100%", height: "28px", paddingLeft: "26px", paddingRight: procFilter ? "24px" : "8px", fontSize: "11px", background: "hsl(var(--secondary))", color: "hsl(var(--foreground))", border: "1px solid hsl(var(--border))" }}
               />
               {procFilter && (
                 <button

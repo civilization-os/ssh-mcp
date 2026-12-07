@@ -154,6 +154,8 @@ export function DesktopSettingsControl({ collapsed, lang }: DesktopSettingsContr
   const [proxyDraft, setProxyDraft] = useState<SshMcpProxySettings>(DEFAULT_SETTINGS.proxy);
   const [update, setUpdate] = useState<SshMcpUpdateState>(DEFAULT_UPDATE);
   const [proxyBusy, setProxyBusy] = useState(false);
+  const [proxyTestBusy, setProxyTestBusy] = useState(false);
+  const [proxyTestResult, setProxyTestResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [updateBusy, setUpdateBusy] = useState(false);
   const [knownHosts, setKnownHosts] = useState<KnownHostEntry[]>([]);
   const [knownHostsLoading, setKnownHostsLoading] = useState(false);
@@ -238,6 +240,7 @@ export function DesktopSettingsControl({ collapsed, lang }: DesktopSettingsContr
   const saveProxy = async () => {
     setProxyBusy(true);
     setError("");
+    setProxyTestResult(null);
     try {
       const next = await api.setProxy(proxyDraft);
       setSettings(next);
@@ -246,6 +249,35 @@ export function DesktopSettingsControl({ collapsed, lang }: DesktopSettingsContr
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setProxyBusy(false);
+    }
+  };
+
+  const testProxy = async () => {
+    if (!api.testProxy) return;
+    setProxyTestBusy(true);
+    setProxyTestResult(null);
+    setError("");
+    try {
+      const res = await api.testProxy(proxyDraft);
+      if (res.ok) {
+        const latency = typeof res.latencyMs === "number" ? ` · ${res.latencyMs}ms` : "";
+        setProxyTestResult({
+          ok: true,
+          text: zh ? `代理连通正常${latency}` : `Proxy reachable${latency}`,
+        });
+      } else {
+        setProxyTestResult({
+          ok: false,
+          text: res.error || (zh ? "代理连接失败" : "Proxy connection failed"),
+        });
+      }
+    } catch (cause) {
+      setProxyTestResult({
+        ok: false,
+        text: cause instanceof Error ? cause.message : String(cause),
+      });
+    } finally {
+      setProxyTestBusy(false);
     }
   };
 
@@ -431,11 +463,41 @@ export function DesktopSettingsControl({ collapsed, lang }: DesktopSettingsContr
                   </div>
                 )}
 
+                {proxyTestResult && (
+                  <div
+                    role="status"
+                    style={{
+                      marginTop: "8px",
+                      padding: "7px 10px",
+                      borderRadius: "6px",
+                      fontSize: "12px",
+                      border: proxyTestResult.ok ? "1px solid rgba(16, 185, 129, 0.35)" : "1px solid rgba(239, 68, 68, 0.35)",
+                      background: proxyTestResult.ok ? "rgba(16, 185, 129, 0.1)" : "rgba(239, 68, 68, 0.1)",
+                      color: proxyTestResult.ok ? "#10b981" : "#f87171",
+                    }}
+                  >
+                    {proxyTestResult.text}
+                  </div>
+                )}
+
                 <div className="desktop-settings-card-footer">
-                  <p>{zh ? "本机 MCP 服务始终绕过代理；SSH 目标连接不经过此代理。" : "The local MCP service always bypasses the proxy. SSH target connections are unaffected."}</p>
-                  <button type="button" className="desktop-settings-primary" onClick={saveProxy} disabled={proxyBusy}>
-                    {proxyBusy ? (zh ? "正在应用…" : "Applying…") : (zh ? "保存并应用" : "Save and apply")}
-                  </button>
+                  <p>{zh ? "本机 MCP 服务始终绕过代理；勾选「通过代理连接」的 SSH 会话将使用此代理。" : "The local MCP service always bypasses the proxy. SSH sessions with Proxy enabled will use this proxy."}</p>
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px", flexShrink: 0 }}>
+                    {api.testProxy && (
+                      <button
+                        type="button"
+                        className="shadcn-btn shadcn-btn-outline"
+                        style={{ height: "34px", padding: "0 12px", fontSize: "12px" }}
+                        onClick={() => void testProxy()}
+                        disabled={proxyTestBusy || proxyBusy}
+                      >
+                        {proxyTestBusy ? (zh ? "测试中…" : "Testing…") : (zh ? "测试连通性" : "Test")}
+                      </button>
+                    )}
+                    <button type="button" className="desktop-settings-primary" onClick={saveProxy} disabled={proxyBusy}>
+                      {proxyBusy ? (zh ? "正在应用…" : "Applying…") : (zh ? "保存并应用" : "Save and apply")}
+                    </button>
+                  </div>
                 </div>
               </article>
 

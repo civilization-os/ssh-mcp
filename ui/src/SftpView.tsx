@@ -57,14 +57,16 @@ interface SftpViewProps {
 
 interface TransferItem {
   id: string;
+  direction: "upload" | "download";
   name: string;
   size: number;
   loaded: number;
   percent: number;
   speed: string;
-  status: "uploading" | "done" | "error" | "aborted";
+  status: "uploading" | "downloading" | "done" | "error" | "aborted";
   error?: string;
   xhr?: XMLHttpRequest;
+  abortController?: AbortController;
 }
 
 export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOpenFile?: (path: string) => void }) {
@@ -86,6 +88,7 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
   const [pathInputValue, setPathInputValue] = useState("");
   const [copiedPath, setCopiedPath] = useState(false);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
+  const [sudoUser, setSudoUser] = useState<string>("");
 
   // Transfer queue & state
   const [transfers, setTransfers] = useState<TransferItem[]>([]);
@@ -133,12 +136,14 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
     };
   }, []);
 
-  const loadFiles = useCallback(async (targetPath: string) => {
+  const loadFiles = useCallback(async (targetPath: string, overrideSudoUser?: string) => {
     setLoading(true);
     setSelectedFile(null);
     setSelectedNames(new Set());
+    const activeSudo = overrideSudoUser !== undefined ? overrideSudoUser : sudoUser;
+    const sudoParam = activeSudo ? `&sudoUser=${encodeURIComponent(activeSudo)}` : "";
     try {
-      const res = await fetch(`${API_BASE}/api/sessions/${sessionId}/sftp/list?path=${encodeURIComponent(targetPath)}`);
+      const res = await fetch(`${API_BASE}/api/sessions/${sessionId}/sftp/list?path=${encodeURIComponent(targetPath)}${sudoParam}`);
       const data = await res.json();
       if (!data.isError && data.content && data.content[0]) {
         const parsedFiles = JSON.parse(data.content[0].text);
@@ -150,14 +155,14 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
         setFiles(parsedFiles);
         setPath(targetPath);
       } else {
-        showStatus(data.content?.[0]?.text || "Failed to load directory", "error");
+        showStatus(data.error || data.content?.[0]?.text || "Failed to load directory", "error");
       }
     } catch {
       showStatus("Network error", "error");
     } finally {
       setLoading(false);
     }
-  }, [sessionId, showStatus]);
+  }, [sessionId, showStatus, sudoUser]);
 
   useEffect(() => {
     const initialLoad = window.setTimeout(() => void loadFiles("/"), 0);
@@ -309,17 +314,117 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
     }
   };
 
-  // Native streaming download (Zero RAM buffering, browser manages native download stream)
-  const handleDownload = (file: SftpFile) => {
+  // Progress-tracked streaming download (shown in Transfer Queue with speed & cancel)
+  const handleDownload = async (file: SftpFile) => {
     if (file.type !== "file") return;
-    const downloadUrl = `${API_BASE}/api/sessions/${sessionId}/sftp/download?path=${encodeURIComponent(getFilePath(file.name))}`;
-    const a = document.createElement("a");
-    a.href = downloadUrl;
-    a.download = file.name;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+    const id = `dl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const sudoParam = sudoUser ? `&sudoUser=${encodeURIComponent(sudoUser)}` : "";
+    const downloadUrl = `${API_BASE}/api/sessions/${sessionId}/sftp/download?path=${encodeURIComponent(getFilePath(file.name))}${sudoParam}`;
+    const abortController = new AbortController();
+
+    const newTransfer: TransferItem = {
+      id,
+      direction: "download",
+      name: file.name,
+      size: file.size,
+      loaded: 0,
+      percent: 0,
+      speed: "",
+      status: "downloading",
+      abortController,
+    };
+
+    setTransfers(prev => [newTransfer, ...prev]);
+    setIsTransfersExpanded(true);
     showStatus(`✓ ${t("sftpDownloadStarted")}: ${file.name}`, "success");
+
+    try {
+      const res = await fetch(downloadUrl, { signal: abortController.signal });
+      if (!res.ok) {
+        let errMsg = `Download failed (${res.status})`;
+        try {
+          const parsed = await res.json();
+          errMsg = parsed.error || errMsg;
+        } catch {
+          // ignore non-json error body
+        }
+        throw new Error(errMsg);
+      }
+
+      const contentLengthHeader = res.headers.get("Content-Length");
+      const totalBytes = contentLengthHeader ? Number(contentLengthHeader) : file.size;
+      const effectiveTotal = Number.isFinite(totalBytes) && totalBytes > 0 ? totalBytes : file.size;
+
+      const reader = res.body?.getReader();
+      const chunks: BlobPart[] = [];
+      let loaded = 0;
+      let lastTime = Date.now();
+      let lastLoaded = 0;
+
+      if (reader) {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) {
+            chunks.push(value);
+            loaded += value.byteLength;
+            const now = Date.now();
+            const elapsed = (now - lastTime) / 1000;
+            if (elapsed >= 0.2 || (effectiveTotal > 0 && loaded >= effectiveTotal)) {
+              const bytesPerSec = elapsed > 0 ? (loaded - lastLoaded) / elapsed : 0;
+              const speedStr = bytesPerSec > 0 ? `${formatBytes(bytesPerSec)}/s` : "";
+              const percent = effectiveTotal > 0
+                ? Math.min(99, Math.round((loaded / effectiveTotal) * 100))
+                : 0;
+              lastTime = now;
+              lastLoaded = loaded;
+              setTransfers(prev => prev.map(item => item.id === id ? {
+                ...item,
+                size: effectiveTotal || loaded,
+                loaded,
+                percent,
+                speed: speedStr || item.speed,
+              } : item));
+            }
+          }
+        }
+      } else {
+        const blob = await res.blob();
+        chunks.push(blob);
+        loaded = blob.size;
+      }
+
+      const blob = new Blob(chunks, { type: "application/octet-stream" });
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = blobUrl;
+      a.download = file.name;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+
+      setTransfers(prev => prev.map(item => item.id === id ? {
+        ...item,
+        size: effectiveTotal || loaded,
+        loaded: effectiveTotal || loaded,
+        percent: 100,
+        status: "done",
+        speed: "",
+      } : item));
+      showStatus(`✓ ${t("sftpDownloadOk")}: ${file.name}`, "success");
+    } catch (err: unknown) {
+      const isAbort = err instanceof Error && err.name === "AbortError";
+      setTransfers(prev => prev.map(item => item.id === id ? {
+        ...item,
+        status: isAbort ? "aborted" : "error",
+        error: isAbort ? t("sftpTransferAborted") : errorMessage(err),
+        speed: "",
+      } : item));
+      if (!isAbort) {
+        showStatus(`✗ ${errorMessage(err)}`, "error");
+      }
+    }
   };
 
   // Progress-tracked Upload via XHR
@@ -334,6 +439,7 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
 
       const newTransfer: TransferItem = {
         id,
+        direction: "upload",
         name: file.name,
         size: file.size,
         loaded: 0,
@@ -471,13 +577,16 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
 
   const handleCancelTransfer = (transferId: string) => {
     const item = transfers.find(t => t.id === transferId);
-    if (item && item.xhr && item.status === "uploading") {
+    if (!item) return;
+    if (item.xhr && item.status === "uploading") {
       item.xhr.abort();
+    } else if (item.abortController && item.status === "downloading") {
+      item.abortController.abort();
     }
   };
 
   const handleClearCompletedTransfers = () => {
-    setTransfers(prev => prev.filter(t => t.status === "uploading"));
+    setTransfers(prev => prev.filter(t => t.status === "uploading" || t.status === "downloading"));
   };
 
   const handleStartEditPath = () => {
@@ -504,11 +613,12 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
     searchQuery.trim() === "" || f.name.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
-  const activeTransfersCount = transfers.filter(t => t.status === "uploading").length;
+  const activeTransfers = transfers.filter(t => t.status === "uploading" || t.status === "downloading");
+  const activeTransfersCount = activeTransfers.length;
   const completedTransfersCount = transfers.filter(t => t.status === "done").length;
   const totalActivePercent = activeTransfersCount > 0
     ? Math.round(
-        transfers.filter(t => t.status === "uploading").reduce((acc, cur) => acc + cur.percent, 0) /
+        activeTransfers.reduce((acc, cur) => acc + cur.percent, 0) /
         activeTransfersCount
       )
     : 0;
@@ -526,6 +636,29 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
             {files.length} {t("sftpItemsSummary")} · {folderCount} {t("sftpFolderCount")} · {fileCount} {t("sftpFileCount")}
             {selectedFile && <> · {t("sftpSelected")}: <code style={{ color: "#2dd4bf", fontWeight: 600 }}>{selectedFile.name}</code></>}
           </div>
+          <button
+            type="button"
+            onClick={() => {
+              const next = sudoUser ? "" : "root";
+              setSudoUser(next);
+              void loadFiles(path, next);
+            }}
+            className="shadcn-btn shadcn-btn-outline"
+            style={{
+              height: "26px",
+              padding: "0 10px",
+              fontSize: "11px",
+              fontWeight: 600,
+              gap: "5px",
+              borderRadius: "999px",
+              background: sudoUser ? "rgba(245, 158, 11, 0.16)" : undefined,
+              borderColor: sudoUser ? "rgba(245, 158, 11, 0.55)" : undefined,
+              color: sudoUser ? "#f59e0b" : undefined,
+            }}
+            title={lang === "zh" ? "切换 sudo (root) 提权浏览与下载受限目录（需远端免密 sudo）" : "Toggle sudo (root) privilege for restricted directories (requires passwordless sudo)"}
+          >
+            <span>{sudoUser ? (lang === "zh" ? "sudo: root 已开启" : "sudo: root ON") : (lang === "zh" ? "sudo 提权" : "sudo mode")}</span>
+          </button>
         </div>
 
         {/* Status Toast */}
@@ -1157,7 +1290,11 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
                       {item.status === "done" && <CheckCircle2 size={13} style={{ color: "#2dd4bf", flexShrink: 0 }} />}
                       {item.status === "error" && <AlertCircle size={13} style={{ color: "#f87171", flexShrink: 0 }} />}
                       {item.status === "aborted" && <XCircle size={13} style={{ color: "#94a3b8", flexShrink: 0 }} />}
-                      {item.status === "uploading" && <RefreshCw size={12} className="is-spinning" style={{ color: "#38bdf8", flexShrink: 0 }} />}
+                      {(item.status === "uploading" || item.status === "downloading") && (
+                        item.direction === "download"
+                          ? <Download size={12} style={{ color: "#2dd4bf", flexShrink: 0 }} />
+                          : <RefreshCw size={12} className="is-spinning" style={{ color: "#38bdf8", flexShrink: 0 }} />
+                      )}
                       <span style={{ fontSize: "12px", color: "#f8fafc", fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis" }}>
                         {item.name}
                       </span>
@@ -1166,7 +1303,7 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
                       <span style={{ fontSize: "11px", color: "#94a3b8" }}>
                         {formatBytes(item.size)}
                       </span>
-                      {item.status === "uploading" && (
+                      {(item.status === "uploading" || item.status === "downloading") && (
                         <button
                           onClick={() => handleCancelTransfer(item.id)}
                           style={{ background: "none", border: "none", color: "#f87171", cursor: "pointer", padding: "1px" }}
@@ -1198,12 +1335,12 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
                   {/* Subtext info */}
                   <div style={{ display: "flex", justifyContent: "space-between", fontSize: "10px", color: "#64748b" }}>
                     <span>
-                      {item.status === "uploading" && `${item.percent}% ${item.speed ? `· ${item.speed}` : ""}`}
-                      {item.status === "done" && <span style={{ color: "#2dd4bf" }}>{t("sftpTransferCompleted")}</span>}
+                      {(item.status === "uploading" || item.status === "downloading") && `${item.direction === "download" ? "↓" : "↑"} ${item.percent}% ${item.speed ? `· ${item.speed}` : ""}`}
+                      {item.status === "done" && <span style={{ color: "#2dd4bf" }}>{item.direction === "download" ? "↓ " : "↑ "}{t("sftpTransferCompleted")}</span>}
                       {item.status === "error" && <span style={{ color: "#f87171" }}>{item.error || t("sftpTransferFailed")}</span>}
                       {item.status === "aborted" && t("sftpTransferAborted")}
                     </span>
-                    {item.status === "uploading" && (
+                    {(item.status === "uploading" || item.status === "downloading") && (
                       <span>{formatBytes(item.loaded)} / {formatBytes(item.size)}</span>
                     )}
                   </div>

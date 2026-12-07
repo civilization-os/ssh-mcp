@@ -7,6 +7,7 @@ interface EditorViewProps {
   sessionId: string;
   filePath: string;
   lang?: Language;
+  monacoTheme?: "vs-dark" | "light";
   onClose: () => void;
 }
 
@@ -21,7 +22,7 @@ function looksLikeBinary(bytes: Uint8Array): boolean {
   return false;
 }
 
-export function EditorView({ sessionId, filePath, lang = "zh", onClose }: EditorViewProps) {
+export function EditorView({ sessionId, filePath, lang = "zh", monacoTheme = "vs-dark", onClose }: EditorViewProps) {
   const t = useCallback(
     (key: keyof typeof translations["en"]): string =>
       translations[lang][key] || translations["en"][key] || "",
@@ -316,7 +317,7 @@ export function EditorView({ sessionId, filePath, lang = "zh", onClose }: Editor
         ) : (
           <Editor
             height="100%"
-            theme="vs-dark"
+            theme={monacoTheme}
             path={filePath}
             value={content}
             loading={null}

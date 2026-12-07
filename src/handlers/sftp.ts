@@ -480,7 +480,96 @@ export interface SftpListEntry {
   linkTarget?: string;
 }
 
-export async function listDirEntries(args: SshFileListArgs): Promise<SftpListEntry[]> {
+export function validateSudoUser(raw?: string): string | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+  if (!/^[a-zA-Z0-9._-]+$/.test(trimmed)) {
+    throw new Error(`Invalid sudoUser '${trimmed}'`);
+  }
+  return trimmed;
+}
+
+export function escapePosixArg(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+function execSudoCommand(client: Client, command: string, timeoutMs: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let activeChannel: import("ssh2").ClientChannel | undefined;
+    let settled = false;
+    const finish = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      fn();
+    };
+    const timer = setTimeout(() => {
+      finish(() => {
+        try { activeChannel?.close(); } catch {}
+        reject(new Error(`Sudo command timeout after ${timeoutMs}ms`));
+      });
+    }, timeoutMs);
+
+    client.exec(command, (err, channel) => {
+      if (err) return finish(() => reject(err));
+      if (settled) {
+        try { channel.close(); } catch {}
+        return;
+      }
+      activeChannel = channel;
+      let stdout = "";
+      let stderr = "";
+      channel.on("data", (d: Buffer) => { stdout += d.toString("utf-8"); });
+      channel.stderr.on("data", (d: Buffer) => { stderr += d.toString("utf-8"); });
+      channel.on("close", (code: number) => {
+        finish(() => {
+          if (code !== 0) {
+            reject(new Error(stderr.trim() || `sudo command exited with code ${code}`));
+          } else {
+            resolve(stdout);
+          }
+        });
+      });
+      channel.on("error", (e: Error) => finish(() => reject(e)));
+    });
+  });
+}
+
+export async function listDirEntries(args: SshFileListArgs & { sudoUser?: string }): Promise<SftpListEntry[]> {
+  const sudoUser = validateSudoUser(args.sudoUser);
+  if (sudoUser) {
+    const escapedPath = escapePosixArg(args.path);
+    const cmd = `sudo -n -u ${escapePosixArg(sudoUser)} ls -la --time-style=+%s -- ${escapedPath}`;
+    const raw = await resolveClient(args, client => execSudoCommand(client, cmd, args.timeout ?? 30000)) as string;
+    const entries: SftpListEntry[] = [];
+    for (const line of raw.split(/\r?\n/)) {
+      if (!line || line.startsWith("total ")) continue;
+      // Format: drwxr-xr-x 2 root root 4096 1700000000 filename [-> target]
+      const match = line.match(/^([dlcbps-])([rwxstST-]{9})\S*\s+\d+\s+\S+\s+\S+\s+(\d+)\s+(\d+)\s+(.+)$/);
+      if (!match) continue;
+      const [, typeChar, perms, sizeStr, mtimeStr, rest] = match;
+      let name = rest;
+      let linkTarget: string | undefined;
+      if (typeChar === "l") {
+        const arrowIdx = rest.indexOf(" -> ");
+        if (arrowIdx !== -1) {
+          name = rest.slice(0, arrowIdx);
+          linkTarget = rest.slice(arrowIdx + 4);
+        }
+      }
+      if (name === "." || name === "..") continue;
+      entries.push({
+        name,
+        type: typeChar === "d" ? "dir" : typeChar === "l" ? "symlink" : "file",
+        size: Number(sizeStr) || 0,
+        mtime: Number(mtimeStr) || 0,
+        perms,
+        ...(linkTarget !== undefined ? { linkTarget } : {}),
+      });
+    }
+    return entries;
+  }
+
   return await resolveClient(args, (client) =>
     withSftp(client, args.timeout ?? 30000, async (sftp) => {
       const list = await new Promise<any[]>((resolve, reject) => {
@@ -551,7 +640,16 @@ function isSymbolicLinkStats(stats: import("ssh2").Stats | null | undefined): bo
   return Boolean(stats && typeof stats.isSymbolicLink === "function" && stats.isSymbolicLink());
 }
 
-export async function handleDelete(args: SshFileDeleteArgs) {
+export async function handleDelete(args: SshFileDeleteArgs & { sudoUser?: string }) {
+  const sudoUser = validateSudoUser(args.sudoUser);
+  if (sudoUser) {
+    const flag = args.recursive ? "-rf" : "-f";
+    const cmd = `sudo -n -u ${escapePosixArg(sudoUser)} rm ${flag} -- ${escapePosixArg(args.path)}`;
+    await resolveClient(args, client => execSudoCommand(client, cmd, args.timeout ?? 30000));
+    globalEvents.emit("sftp_changed", { sessionId: args.sessionId, path: args.path });
+    return { content: [{ type: "text" as const, text: `Deleted (sudo ${sudoUser}): ${args.path}` }] };
+  }
+
   await resolveClient(args, (client) =>
     withSftp(client, args.timeout ?? 30000, async (sftp) => {
       if (args.recursive) {
@@ -623,7 +721,15 @@ function sftpDeleteRecursive(sftp: import("ssh2").SFTPWrapper, targetPath: strin
 
 // --- Rename ---
 
-export async function handleRename(args: SshFileRenameArgs) {
+export async function handleRename(args: SshFileRenameArgs & { sudoUser?: string }) {
+  const sudoUser = validateSudoUser(args.sudoUser);
+  if (sudoUser) {
+    const cmd = `sudo -n -u ${escapePosixArg(sudoUser)} mv -- ${escapePosixArg(args.source)} ${escapePosixArg(args.dest)}`;
+    await resolveClient(args, client => execSudoCommand(client, cmd, args.timeout ?? 30000));
+    globalEvents.emit("sftp_changed", { sessionId: args.sessionId, path: args.dest });
+    return { content: [{ type: "text" as const, text: `Renamed (sudo ${sudoUser}): ${args.source} -> ${args.dest}` }] };
+  }
+
   await resolveClient(args, (client) =>
     withSftp(client, args.timeout ?? 30000, (sftp) => {
       return new Promise<void>((resolve, reject) => {
@@ -711,7 +817,16 @@ function sftpMkdir(sftp: import("ssh2").SFTPWrapper, path: string, parents: bool
   });
 }
 
-export async function handleMkdir(args: SshFileMkdirArgs) {
+export async function handleMkdir(args: SshFileMkdirArgs & { sudoUser?: string }) {
+  const sudoUser = validateSudoUser(args.sudoUser);
+  if (sudoUser) {
+    const flag = (args.parents ?? true) ? "-p " : "";
+    const cmd = `sudo -n -u ${escapePosixArg(sudoUser)} mkdir ${flag}-- ${escapePosixArg(args.path)}`;
+    await resolveClient(args, client => execSudoCommand(client, cmd, args.timeout ?? 30000));
+    globalEvents.emit("sftp_changed", { sessionId: args.sessionId, path: args.path });
+    return { content: [{ type: "text" as const, text: `Directory created (sudo ${sudoUser}): ${args.path}` }] };
+  }
+
   await resolveClient(args, (client) =>
     withSftp(client, args.timeout ?? 30000, (sftp) =>
       sftpMkdir(sftp, args.path, args.parents ?? true)

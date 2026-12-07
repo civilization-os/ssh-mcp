@@ -12,12 +12,13 @@ import { translations } from "./i18n";
 import type { Language } from "./i18n";
 import { DesktopSettingsControl } from "./DesktopSettings";
 import { McpSetupControl } from "./McpSetup";
+import { THEMES, applyThemeToDocument, getSavedTheme, getThemePreset, saveTheme, type ThemeId } from "./themes";
 
 gsap.registerPlugin(useGSAP);
 import {
   Activity, ChevronLeft, ChevronRight, FileText, Pencil, Plus, Server, Search,
   ShieldCheck, TerminalSquare, Trash2, Key, Lock, X, Check, Copy,
-  RotateCcw, Maximize2, Minimize2, Sparkles, CornerDownLeft, Globe
+  RotateCcw, Maximize2, Minimize2, Sparkles, CornerDownLeft, Globe, Palette
 } from "lucide-react";
 
 interface SshSession {
@@ -296,6 +297,18 @@ export default function App() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState("");
   const [commandIndex, setCommandIndex] = useState(0);
+  const [themeId, setThemeId] = useState<ThemeId>(() => getSavedTheme());
+
+  useEffect(() => {
+    applyThemeToDocument(themeId);
+    saveTheme(themeId);
+  }, [themeId]);
+
+  const cycleTheme = () => {
+    const idx = THEMES.findIndex(item => item.id === themeId);
+    const next = THEMES[(idx + 1) % THEMES.length];
+    setThemeId(next.id);
+  };
   
   // Navigation Tabs
   const [activeTab, setActiveTab] = useState<"terminal" | "sftp" | "monitor">("terminal");
@@ -316,6 +329,7 @@ export default function App() {
   const [passwordInput, setPasswordInput] = useState("");
   const [privateKeyInput, setPrivateKeyInput] = useState("");
   const [proxyEnabledInput, setProxyEnabledInput] = useState(false);
+  const [proxyUrlInput, setProxyUrlInput] = useState("");
   const [connectLoading, setConnectLoading] = useState(false);
   const [connectError, setConnectError] = useState("");
   const sessionsListRef = useRef<HTMLDivElement>(null);
@@ -357,6 +371,7 @@ export default function App() {
     setPasswordInput("");
     setPrivateKeyInput("");
     setProxyEnabledInput(false);
+    setProxyUrlInput("");
     setConnectError("");
   };
 
@@ -376,6 +391,7 @@ export default function App() {
     setPasswordInput("");
     setPrivateKeyInput("");
     setProxyEnabledInput(Boolean(session.proxyEnabled));
+    setProxyUrlInput(session.proxyUrl || "");
     setConnectError("");
     setShowCreateModal(true);
   };
@@ -477,6 +493,7 @@ export default function App() {
         port: parseInt(portInput, 10) || 22,
         username: usernameInput,
         proxyEnabled: proxyEnabledInput,
+        proxyUrl: proxyEnabledInput && proxyUrlInput.trim() ? proxyUrlInput.trim() : undefined,
       };
       if (authMethodInput === "password") {
         if (!isEditing || authMethodInput !== initialAuthMethod || passwordInput) {
@@ -769,6 +786,16 @@ export default function App() {
             >
               {lang === "zh" ? "EN" : "中"}
             </button>
+            <button
+              type="button"
+              className="rail-collapse"
+              style={{ width: "38px", height: "34px", padding: 0 }}
+              onClick={cycleTheme}
+              title={lang === "zh" ? `切换主题（当前：${getThemePreset(themeId).nameZh}）` : `Switch theme (${getThemePreset(themeId).nameEn})`}
+              aria-label={lang === "zh" ? "切换主题" : "Switch theme"}
+            >
+              <Palette size={15} />
+            </button>
           </div>
         )}
 
@@ -912,17 +939,35 @@ export default function App() {
           </div>
         </div>
 
-        {/* Pinned Version Footer */}
+        {/* Pinned Version & Theme Footer */}
         {!sidebarCollapsed && (
           <div className="rail-version" style={{
             flexShrink: 0,
-            padding: "10px 12px",
+            padding: "10px 14px",
             borderTop: "1px solid hsl(var(--border) / 0.5)",
             fontSize: "11px",
-            textAlign: "center",
             fontFamily: "monospace",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "8px",
           }}>
-            ssh-mcp v{serverVersion}
+            <span>ssh-mcp v{serverVersion}</span>
+            <div className="theme-swatch-bar" role="radiogroup" aria-label={lang === "zh" ? "界面主题" : "Theme"}>
+              {THEMES.map(theme => (
+                <button
+                  key={theme.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={themeId === theme.id}
+                  className={`theme-swatch-btn ${themeId === theme.id ? "is-active" : ""}`}
+                  style={{ background: `linear-gradient(135deg, ${theme.swatchBg} 45%, ${theme.swatch} 55%)` }}
+                  onClick={() => setThemeId(theme.id)}
+                  title={lang === "zh" ? `主题：${theme.nameZh}` : `Theme: ${theme.nameEn}`}
+                  aria-label={lang === "zh" ? theme.nameZh : theme.nameEn}
+                />
+              ))}
+            </div>
           </div>
         )}
       </div>
@@ -969,6 +1014,7 @@ export default function App() {
                         shellId={effectiveActiveShellId}
                         key={effectiveActiveShellId}
                         lang={lang}
+                        themeId={themeId}
                         shells={filteredShells}
                         activeShellId={effectiveActiveShellId}
                         onSelectShell={setActiveShellId}
@@ -1095,7 +1141,13 @@ export default function App() {
                   </div>
                   <div style={{ width: `calc(${100 - splitWidth}% - 4px)`, height: "100%", overflow: "hidden" }}>
                     {secondaryPane.type === "editor" && (
-                      <EditorView sessionId={selectedSessionId} filePath={secondaryPane.filePath || ""} lang={lang} onClose={() => setSecondaryPane(null)} />
+                      <EditorView
+                        sessionId={selectedSessionId}
+                        filePath={secondaryPane.filePath || ""}
+                        lang={lang}
+                        monacoTheme={getThemePreset(themeId).monacoTheme}
+                        onClose={() => setSecondaryPane(null)}
+                      />
                     )}
                     {secondaryPane.type === "monitor" && (
                       <MonitorView sessionId={selectedSessionId} lang={lang} />
@@ -1324,17 +1376,7 @@ export default function App() {
                       key={p}
                       type="button"
                       onClick={() => setPortInput(p)}
-                      style={{
-                        padding: "2px 7px",
-                        height: "22px",
-                        fontSize: "11px",
-                        borderRadius: "999px",
-                        cursor: "pointer",
-                        border: portInput === p ? "1px solid rgba(45, 212, 191, 0.55)" : "1px solid rgba(148, 163, 184, 0.22)",
-                        background: portInput === p ? "rgba(45, 212, 191, 0.16)" : "rgba(30, 41, 59, 0.7)",
-                        color: portInput === p ? "#5eead4" : "#cbd5e1",
-                        fontWeight: portInput === p ? 650 : 500,
-                      }}
+                      className={`port-preset-chip ${portInput === p ? "is-active" : ""}`}
                     >
                       :{p}
                     </button>
@@ -1451,8 +1493,22 @@ export default function App() {
               </label>
 
               {proxyEnabledInput && (
-                <div style={{
-                  display: "flex",
+                <>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "4px", marginTop: "2px" }}>
+                    <label style={{ fontSize: "11px", color: "hsl(var(--muted-foreground))" }}>
+                      {lang === "zh" ? "自定义代理地址（可选，留空使用全局代理）" : "Custom Proxy URL (optional, leave blank for global proxy)"}
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="socks5://127.0.0.1:1080 / http://user:pass@127.0.0.1:7890"
+                      value={proxyUrlInput}
+                      onChange={e => setProxyUrlInput(e.target.value)}
+                      className="shadcn-input"
+                      style={{ height: "32px", fontSize: "12px" }}
+                    />
+                  </div>
+                  <div style={{
+                    display: "flex",
                   alignItems: "center",
                   justifyContent: "space-between",
                   padding: "8px 10px",
@@ -1487,7 +1543,8 @@ export default function App() {
                       {t("goToSettings")}
                     </button>
                   )}
-                </div>
+                  </div>
+                </>
               )}
             </div>
 
@@ -1575,6 +1632,13 @@ export default function App() {
               icon: <Globe size={14} />,
               run: () => setLang(prev => prev === "zh" ? "en" : "zh"),
             },
+            ...THEMES.map(theme => ({
+              id: `theme:${theme.id}`,
+              label: lang === "zh" ? `切换主题：${theme.nameZh}` : `Theme: ${theme.nameEn}`,
+              meta: themeId === theme.id ? (lang === "zh" ? "当前" : "Active") : (lang === "zh" ? "主题" : "Theme"),
+              icon: <span style={{ width: "12px", height: "12px", borderRadius: "999px", display: "inline-block", background: theme.swatch, border: "1px solid rgba(148,163,184,0.4)" }} />,
+              run: () => setThemeId(theme.id),
+            })),
           ];
           const q = commandQuery.trim().toLowerCase();
           const filteredCommands = q
@@ -1741,8 +1805,8 @@ function InlineInfoItem({ label, value, iconType }: { label: string; value: stri
   return (
     <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0, fontSize: "12px" }}>
       {getIcon()}
-      <span style={{ color: "#94a3b8", fontWeight: 400 }}>{label}:</span>
-      <span style={{ color: "#f1f5f9", fontWeight: 600, whiteSpace: "nowrap" }} title={value}>{value}</span>
+      <span style={{ color: "hsl(var(--muted-foreground))", fontWeight: 400 }}>{label}:</span>
+      <span style={{ color: "hsl(var(--foreground))", fontWeight: 600, whiteSpace: "nowrap" }} title={value}>{value}</span>
     </div>
   );
 }
@@ -1752,6 +1816,7 @@ function InlineInfoItem({ label, value, iconType }: { label: string; value: stri
 interface XtermViewProps {
   shellId: string;
   lang: Language;
+  themeId: ThemeId;
   shells: ShellSession[];
   activeShellId: string;
   onSelectShell: (id: string) => void;
@@ -1780,6 +1845,7 @@ const QUICK_COMMANDS = [
 function XtermView({
   shellId,
   lang,
+  themeId,
   shells,
   activeShellId,
   onSelectShell,
@@ -1795,6 +1861,7 @@ function XtermView({
   const socketRef = useRef<WebSocket | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
   const autoScrollRef = useRef(true);
+  const initialThemeRef = useRef<ThemeId>(themeId);
   const hbTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [isHeartbeating, setIsHeartbeating] = useState<boolean>(false);
@@ -1812,6 +1879,12 @@ function XtermView({
   const t = (key: keyof typeof translations["en"]): string => {
     return translations[lang][key] || translations["en"][key] || "";
   };
+
+  useEffect(() => {
+    if (terminalRef.current) {
+      terminalRef.current.options.theme = getThemePreset(themeId).xterm;
+    }
+  }, [themeId]);
 
   const connectSocket = () => {
     if (socketRef.current) {
@@ -1865,31 +1938,7 @@ function XtermView({
       scrollback: 15000,
       smoothScrollDuration: 100,
       convertEol: true,
-      theme: {
-        background: "#080e18",
-        foreground: "#e2e8f0",
-        cursor: "#2dd4bf",
-        cursorAccent: "#080e18",
-        selectionBackground: "rgba(45, 212, 191, 0.32)",
-        selectionInactiveBackground: "rgba(45, 212, 191, 0.18)",
-        selectionForeground: "#ffffff",
-        black: "#0b121b",
-        red: "#f43f5e",
-        green: "#10b981",
-        yellow: "#f59e0b",
-        blue: "#38bdf8",
-        magenta: "#c084fc",
-        cyan: "#22d3ee",
-        white: "#f1f5f9",
-        brightBlack: "#475569",
-        brightRed: "#fb7185",
-        brightGreen: "#34d399",
-        brightYellow: "#fbbf24",
-        brightBlue: "#60a5fa",
-        brightMagenta: "#e879f9",
-        brightCyan: "#67e8f9",
-        brightWhite: "#ffffff",
-      }
+      theme: getThemePreset(initialThemeRef.current).xterm,
     });
 
     const fitAddon = new FitAddon();

@@ -45,6 +45,8 @@ contextBridge.exposeInMainWorld("sshMcpDesktop", {
   getSettings: (): Promise<DesktopSettings> => ipcRenderer.invoke("desktop:get-settings"),
   setProxy: (settings: DesktopProxySettings): Promise<DesktopSettings> =>
     ipcRenderer.invoke("desktop:set-proxy", settings),
+  testProxy: (settings: DesktopProxySettings): Promise<{ ok: boolean; latencyMs?: number; error?: string }> =>
+    ipcRenderer.invoke("desktop:test-proxy", settings),
   setAutoCheckUpdates: (enabled: boolean): Promise<DesktopSettings> =>
     ipcRenderer.invoke("desktop:set-auto-check-updates", enabled),
   getUpdateState: (): Promise<DesktopUpdateState> => ipcRenderer.invoke("desktop:get-update-state"),
