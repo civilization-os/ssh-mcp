@@ -12,7 +12,7 @@ import { translations } from "./i18n";
 import type { Language } from "./i18n";
 import { DesktopSettingsControl } from "./DesktopSettings";
 import { McpSetupControl } from "./McpSetup";
-import { THEMES, applyThemeToDocument, getSavedTheme, getThemePreset, saveTheme, type ThemeId } from "./themes";
+import { DARK_THEMES, LIGHT_THEMES, THEMES, applyThemeToDocument, getSavedTheme, getThemePreset, saveTheme, type ThemeId } from "./themes";
 
 gsap.registerPlugin(useGSAP);
 import {
@@ -954,7 +954,7 @@ export default function App() {
           }}>
             <span>ssh-mcp v{serverVersion}</span>
             <div className="theme-swatch-bar" role="radiogroup" aria-label={lang === "zh" ? "界面主题" : "Theme"}>
-              {THEMES.map(theme => (
+              {DARK_THEMES.map(theme => (
                 <button
                   key={theme.id}
                   type="button"
@@ -963,7 +963,21 @@ export default function App() {
                   className={`theme-swatch-btn ${themeId === theme.id ? "is-active" : ""}`}
                   style={{ background: `linear-gradient(135deg, ${theme.swatchBg} 45%, ${theme.swatch} 55%)` }}
                   onClick={() => setThemeId(theme.id)}
-                  title={lang === "zh" ? `主题：${theme.nameZh}` : `Theme: ${theme.nameEn}`}
+                  title={lang === "zh" ? `深色组 · ${theme.nameZh}` : `Dark · ${theme.nameEn}`}
+                  aria-label={lang === "zh" ? theme.nameZh : theme.nameEn}
+                />
+              ))}
+              <span className="theme-group-divider" aria-hidden="true" />
+              {LIGHT_THEMES.map(theme => (
+                <button
+                  key={theme.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={themeId === theme.id}
+                  className={`theme-swatch-btn ${themeId === theme.id ? "is-active" : ""}`}
+                  style={{ background: `linear-gradient(135deg, ${theme.swatchBg} 45%, ${theme.swatch} 55%)` }}
+                  onClick={() => setThemeId(theme.id)}
+                  title={lang === "zh" ? `浅色组 · ${theme.nameZh}` : `Light · ${theme.nameEn}`}
                   aria-label={lang === "zh" ? theme.nameZh : theme.nameEn}
                 />
               ))}
@@ -1635,7 +1649,11 @@ export default function App() {
             ...THEMES.map(theme => ({
               id: `theme:${theme.id}`,
               label: lang === "zh" ? `切换主题：${theme.nameZh}` : `Theme: ${theme.nameEn}`,
-              meta: themeId === theme.id ? (lang === "zh" ? "当前" : "Active") : (lang === "zh" ? "主题" : "Theme"),
+              meta: themeId === theme.id
+                ? (lang === "zh" ? "当前" : "Active")
+                : theme.group === "dark"
+                  ? (lang === "zh" ? "深色组" : "Dark")
+                  : (lang === "zh" ? "浅色组" : "Light"),
               icon: <span style={{ width: "12px", height: "12px", borderRadius: "999px", display: "inline-block", background: theme.swatch, border: "1px solid rgba(148,163,184,0.4)" }} />,
               run: () => setThemeId(theme.id),
             })),

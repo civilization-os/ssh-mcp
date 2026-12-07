@@ -689,6 +689,17 @@ function registerIpcHandlers(): void {
   ipcMain.handle("desktop:check-for-updates", () => checkForUpdates());
   ipcMain.handle("desktop:download-update", () => downloadUpdate());
   ipcMain.handle("desktop:install-update", () => installDownloadedUpdate());
+  ipcMain.handle("desktop:set-titlebar-theme", (_event, overlay: unknown) => {
+    if (!mainWindow || mainWindow.isDestroyed() || !overlay || typeof overlay !== "object") return;
+    const { color, symbolColor } = overlay as { color?: unknown; symbolColor?: unknown };
+    if (typeof color === "string" && typeof symbolColor === "string") {
+      try {
+        mainWindow.setTitleBarOverlay({ color, symbolColor, height: 42 });
+      } catch {
+        // Ignore on platforms that do not support setTitleBarOverlay
+      }
+    }
+  });
   ipcMain.handle("desktop:quit", () => shutdownAndExit("renderer"));
 }
 

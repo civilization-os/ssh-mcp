@@ -799,7 +799,7 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
                 onBlur={handleJumpPath}
                 placeholder={t("sftpJumpPath")}
                 className="shadcn-input"
-                style={{ flex: 1, height: "32px", padding: "4px 10px", fontFamily: "monospace", fontSize: "12px", background: "#131e29", color: "#f8fafc", border: "1px solid #243342" }}
+                style={{ flex: 1, height: "32px", padding: "4px 10px", fontFamily: "monospace", fontSize: "12px", background: "hsl(var(--secondary))", color: "hsl(var(--foreground))", border: "1px solid hsl(var(--border))" }}
               />
             </div>
           ) : (
@@ -816,18 +816,18 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
                 whiteSpace: "nowrap",
                 cursor: "pointer",
                 borderRadius: "6px",
-                background: "#131e29",
-                border: "1px solid #243342"
+                background: "hsl(var(--secondary))",
+                border: "1px solid hsl(var(--border))"
               }}
               title={lang === "zh" ? "点击编辑或跳转路径" : "Click to edit path directly"}
               onClick={handleStartEditPath}
             >
-              <span style={{ color: "#2dd4bf", fontWeight: 700 }}>/</span>
+              <span style={{ color: "hsl(var(--primary))", fontWeight: 700 }}>/</span>
               {path.replace(/^\//, "").split("/").filter(Boolean).map((seg, i, arr) => (
                 <span key={i} style={{ display: "inline-flex", alignItems: "center" }}>
                   <span
                     style={{
-                      color: i === arr.length - 1 ? "#f8fafc" : "#94a3b8",
+                      color: i === arr.length - 1 ? "hsl(var(--foreground))" : "hsl(var(--muted-foreground))",
                       fontWeight: i === arr.length - 1 ? 600 : 400,
                       padding: "1px 4px",
                       borderRadius: "4px",
@@ -1542,16 +1542,16 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
           {/* Drawer Header */}
           <div style={{
             padding: "8px 12px",
-            background: "#162330",
+            background: "hsl(var(--secondary))",
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            borderBottom: isTransfersExpanded ? "1px solid #243342" : "none"
+            borderBottom: isTransfersExpanded ? "1px solid hsl(var(--border))" : "none"
           }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12px", fontWeight: 600, color: "#f8fafc" }}>
-              <UploadCloud size={15} style={{ color: "#2dd4bf" }} />
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12px", fontWeight: 600, color: "hsl(var(--foreground))" }}>
+              <UploadCloud size={15} style={{ color: "hsl(var(--primary))" }} />
               <span>{t("sftpTransfers")}</span>
-              <span style={{ fontSize: "11px", color: "#94a3b8", fontWeight: 400 }}>
+              <span style={{ fontSize: "11px", color: "hsl(var(--muted-foreground))", fontWeight: 400 }}>
                 ({completedTransfersCount}/{transfers.length})
                 {activeTransfersCount > 0 && ` · ${totalActivePercent}%`}
               </span>
@@ -1561,7 +1561,7 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
                 <button
                   onClick={handleClearCompletedTransfers}
                   className="shadcn-btn shadcn-btn-ghost"
-                  style={{ height: "24px", padding: "0 6px", fontSize: "11px", color: "#94a3b8" }}
+                  style={{ height: "24px", padding: "0 6px", fontSize: "11px", color: "hsl(var(--muted-foreground))" }}
                   title="Clear finished"
                 >
                   <Trash2 size={12} />
@@ -1570,7 +1570,7 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
               <button
                 onClick={() => setIsTransfersExpanded(!isTransfersExpanded)}
                 className="shadcn-btn shadcn-btn-ghost"
-                style={{ height: "24px", width: "24px", padding: 0, color: "#94a3b8" }}
+                style={{ height: "24px", width: "24px", padding: 0, color: "hsl(var(--muted-foreground))" }}
               >
                 {isTransfersExpanded ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
               </button>
@@ -1579,31 +1579,31 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
 
           {/* Drawer Body */}
           {isTransfersExpanded && (
-            <div style={{ maxHeight: "220px", overflowY: "auto", padding: "6px 8px" }}>
+            <div style={{ maxHeight: "220px", overflowY: "auto", padding: "6px 8px", background: "hsl(var(--popover))" }}>
               {transfers.map(item => (
                 <div key={item.id} style={{
                   padding: "8px",
                   borderRadius: "6px",
-                  background: "#0c131a",
+                  background: "hsl(var(--card))",
                   marginBottom: "6px",
-                  border: "1px solid #1c2a38"
+                  border: "1px solid hsl(var(--border))"
                 }}>
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "4px" }}>
                     <div style={{ display: "flex", alignItems: "center", gap: "6px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      {item.status === "done" && <CheckCircle2 size={13} style={{ color: "#2dd4bf", flexShrink: 0 }} />}
+                      {item.status === "done" && <CheckCircle2 size={13} style={{ color: "hsl(var(--primary))", flexShrink: 0 }} />}
                       {item.status === "error" && <AlertCircle size={13} style={{ color: "#f87171", flexShrink: 0 }} />}
-                      {item.status === "aborted" && <XCircle size={13} style={{ color: "#94a3b8", flexShrink: 0 }} />}
+                      {item.status === "aborted" && <XCircle size={13} style={{ color: "hsl(var(--muted-foreground))", flexShrink: 0 }} />}
                       {(item.status === "uploading" || item.status === "downloading") && (
                         item.direction === "download"
-                          ? <Download size={12} style={{ color: "#2dd4bf", flexShrink: 0 }} />
-                          : <RefreshCw size={12} className="is-spinning" style={{ color: "#38bdf8", flexShrink: 0 }} />
+                          ? <Download size={12} style={{ color: "hsl(var(--primary))", flexShrink: 0 }} />
+                          : <RefreshCw size={12} className="is-spinning" style={{ color: "hsl(var(--primary))", flexShrink: 0 }} />
                       )}
-                      <span style={{ fontSize: "12px", color: "#f8fafc", fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis" }}>
+                      <span style={{ fontSize: "12px", color: "hsl(var(--foreground))", fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis" }}>
                         {item.name}
                       </span>
                     </div>
                     <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                      <span style={{ fontSize: "11px", color: "#94a3b8" }}>
+                      <span style={{ fontSize: "11px", color: "hsl(var(--muted-foreground))" }}>
                         {formatBytes(item.size)}
                       </span>
                       {(item.status === "uploading" || item.status === "downloading") && (

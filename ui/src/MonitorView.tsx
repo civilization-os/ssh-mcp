@@ -225,16 +225,16 @@ export function MonitorView({ sessionId, lang }: MonitorViewProps) {
         <div className="monitor-chart">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={statsHistory} margin={{ top: 12, right: 24, left: -12, bottom: 4 }}>
-              <CartesianGrid strokeDasharray="4 8" stroke="#1e293b" vertical={false} />
-              <XAxis dataKey="time" stroke="#94a3b8" fontSize={11} tickMargin={10} axisLine={false} tickLine={false} />
-              <YAxis domain={[0, 100]} stroke="#94a3b8" fontSize={11} axisLine={false} tickLine={false} width={34} />
+              <CartesianGrid strokeDasharray="4 8" stroke="hsl(var(--border))" vertical={false} />
+              <XAxis dataKey="time" stroke="hsl(var(--muted-foreground))" fontSize={11} tickMargin={10} axisLine={false} tickLine={false} />
+              <YAxis domain={[0, 100]} stroke="hsl(var(--muted-foreground))" fontSize={11} axisLine={false} tickLine={false} width={34} />
               <Tooltip
                 contentStyle={{
-                  backgroundColor: "#131e29",
-                  border: "1px solid #243342",
+                  backgroundColor: "hsl(var(--popover))",
+                  border: "1px solid hsl(var(--border))",
                   borderRadius: "8px",
-                  color: "#f8fafc",
-                  boxShadow: "0 18px 40px rgba(0, 0, 0, 0.4)"
+                  color: "hsl(var(--popover-foreground))",
+                  boxShadow: "0 18px 40px rgba(0, 0, 0, 0.25)"
                 }}
               />
               <Line type="monotone" dataKey="cpu" stroke="#38bdf8" strokeWidth={2.5} dot={false} isAnimationActive={false} name={`${t("monitorCpu")} %`} />

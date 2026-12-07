@@ -51,6 +51,7 @@ interface SshMcpDesktopApi {
   checkForUpdates(): Promise<SshMcpUpdateState>;
   downloadUpdate(): Promise<SshMcpUpdateState>;
   installUpdate(): Promise<void>;
+  setTitleBarTheme?(overlay: { color: string; symbolColor: string }): Promise<void>;
   quit(): Promise<void>;
   onStateChanged(listener: (state: SshMcpDesktopState) => void): () => void;
   onUpdateStateChanged(listener: (state: SshMcpUpdateState) => void): () => void;

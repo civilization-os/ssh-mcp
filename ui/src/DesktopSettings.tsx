@@ -606,16 +606,16 @@ export function DesktopSettingsControl({ collapsed, lang }: DesktopSettingsContr
                           gap: "10px",
                           padding: "8px 10px",
                           borderRadius: "8px",
-                          background: "rgba(15, 23, 42, 0.55)",
-                          border: "1px solid rgba(148, 163, 184, 0.14)",
+                          background: "hsl(var(--secondary) / 0.65)",
+                          border: "1px solid hsl(var(--border))",
                         }}
                       >
                         <div style={{ minWidth: 0, flex: 1 }}>
-                          <div style={{ fontSize: "12px", fontWeight: 600, color: "#e2e8f0", fontFamily: "monospace" }}>
+                          <div style={{ fontSize: "12px", fontWeight: 600, color: "hsl(var(--foreground))", fontFamily: "monospace" }}>
                             {entry.host}
                           </div>
                           <div
-                            style={{ fontSize: "11px", color: "#94a3b8", fontFamily: "monospace", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                            style={{ fontSize: "11px", color: "hsl(var(--muted-foreground))", fontFamily: "monospace", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
                             title={entry.fingerprint}
                           >
                             SHA256:{entry.fingerprint}

@@ -3563,3 +3563,163 @@ table th,
   border-color: #cbd5e1 !important;
   color: #0f172a !important;
 }
+
+
+/* Warm Paper Light Theme Variables */
+[data-theme="paper"] {
+  --background: 38 35% 95%;
+  --foreground: 24 10% 15%;
+  --card: 40 50% 99%;
+  --card-foreground: 24 10% 15%;
+  --popover: 40 50% 99%;
+  --popover-foreground: 24 10% 15%;
+  --primary: 32 90% 37%;
+  --primary-foreground: 40 50% 99%;
+  --secondary: 36 25% 90%;
+  --secondary-foreground: 24 10% 18%;
+  --muted: 36 25% 90%;
+  --muted-foreground: 25 8% 42%;
+  --accent: 36 55% 88%;
+  --accent-foreground: 32 90% 30%;
+  --border: 34 20% 82%;
+  --input: 34 20% 82%;
+  --ring: 32 90% 37%;
+}
+
+/* Shared Light-Group Overrides (applies to both Daylight & Warm Paper) */
+[data-theme-group="light"] .desktop-titlebar,
+[data-theme-group="light"] .command-rail,
+[data-theme-group="light"] .session-context-bar,
+[data-theme-group="light"] .terminal-toolbar,
+[data-theme-group="light"] .terminal-quick-cmds-bar,
+[data-theme-group="light"] .shadcn-card,
+[data-theme-group="light"] .sftp-hero,
+[data-theme-group="light"] .sftp-toolbar,
+[data-theme-group="light"] .sftp-table-card,
+[data-theme-group="light"] .monitor-hero,
+[data-theme-group="light"] .monitor-chart-card,
+[data-theme-group="light"] .monitor-panel,
+[data-theme-group="light"] .monitor-stat-card,
+[data-theme-group="light"] .workspace-flow-card,
+[data-theme-group="light"] .cmd-palette-dialog,
+[data-theme-group="light"] .desktop-settings-dialog,
+[data-theme-group="light"] .mcp-setup-dialog,
+[data-theme-group="light"] .mcp-setup-grid > *,
+[data-theme-group="light"] .mcp-setup-dialog aside,
+[data-theme-group="light"] .mcp-setup-dialog article,
+[data-theme-group="light"] .mcp-setup-dialog section,
+[data-theme-group="light"] .mcp-config-tabs {
+  background: hsl(var(--card)) !important;
+  border-color: hsl(var(--border)) !important;
+  color: hsl(var(--foreground)) !important;
+}
+
+[data-theme-group="light"] .app-shell,
+[data-theme-group="light"] .workspace-panel,
+[data-theme-group="light"] .terminal-page,
+[data-theme-group="light"] .monitor-page,
+[data-theme-group="light"] .sftp-page {
+  background: hsl(var(--background)) !important;
+  color: hsl(var(--foreground)) !important;
+}
+
+[data-theme-group="light"] .terminal-shell-frame,
+[data-theme-group="light"] .terminal-container,
+[data-theme-group="light"] .terminal-stage,
+[data-theme-group="light"] .xterm,
+[data-theme-group="light"] .xterm-viewport,
+[data-theme-group="light"] .xterm-screen {
+  background: hsl(var(--background)) !important;
+  background-color: hsl(var(--background)) !important;
+}
+
+[data-theme-group="light"] .rail-nav-item,
+[data-theme-group="light"] .rail-section-heading,
+[data-theme-group="light"] .rail-version,
+[data-theme-group="light"] .session-card-title small,
+[data-theme-group="light"] .session-card-foot {
+  color: hsl(var(--muted-foreground));
+}
+
+[data-theme-group="light"] .rail-nav-item.is-active {
+  color: hsl(var(--accent-foreground)) !important;
+  font-weight: 650;
+}
+
+[data-theme-group="light"] .session-card {
+  background: hsl(var(--secondary) / 0.55);
+  border-color: hsl(var(--border));
+  color: hsl(var(--foreground));
+}
+
+[data-theme-group="light"] .session-card.is-selected {
+  background: hsl(var(--accent));
+  border-color: hsl(var(--primary));
+}
+
+[data-theme-group="light"] .session-card-title strong,
+[data-theme-group="light"] .context-session-name,
+[data-theme-group="light"] .rail-workspace-copy strong,
+[data-theme-group="light"] .workspace-empty h2,
+[data-theme-group="light"] .sftp-page h2,
+[data-theme-group="light"] .monitor-page h2,
+[data-theme-group="light"] .monitor-page h3,
+[data-theme-group="light"] .monitor-stat-card strong,
+[data-theme-group="light"] .monitor-sysrow strong,
+[data-theme-group="light"] .monitor-table td,
+[data-theme-group="light"] .sftp-table tbody td,
+[data-theme-group="light"] .mcp-setup-dialog h2,
+[data-theme-group="light"] .mcp-setup-dialog h3,
+[data-theme-group="light"] .desktop-settings-dialog h2,
+[data-theme-group="light"] .desktop-settings-dialog h3 {
+  color: hsl(var(--foreground)) !important;
+}
+
+[data-theme-group="light"] .sftp-toolbar div,
+[data-theme-group="light"] .sftp-toolbar form,
+[data-theme-group="light"] .sftp-toolbar input,
+[data-theme-group="light"] .sftp-toolbar button:not(.shadcn-btn-primary),
+[data-theme-group="light"] .monitor-sysrow,
+[data-theme-group="light"] .mcp-config-code,
+[data-theme-group="light"] .mcp-config-code code,
+[data-theme-group="light"] .mcp-setup-steps li,
+[data-theme-group="light"] .mcp-config-note,
+[data-theme-group="light"] .mcp-setup-clients,
+[data-theme-group="light"] .mcp-setup-clients *,
+[data-theme-group="light"] .cmd-palette-trigger,
+[data-theme-group="light"] .rail-language,
+[data-theme-group="light"] .rail-collapse,
+[data-theme-group="light"] .rail-add-button,
+[data-theme-group="light"] .context-action,
+[data-theme-group="light"] .terminal-tab-pill,
+[data-theme-group="light"] .terminal-tab-new,
+[data-theme-group="light"] .terminal-actions-right button,
+[data-theme-group="light"] .port-preset-chip {
+  background: hsl(var(--secondary)) !important;
+  border-color: hsl(var(--border)) !important;
+  color: hsl(var(--foreground)) !important;
+}
+
+[data-theme-group="light"] .terminal-tab-pill.is-active,
+[data-theme-group="light"] .terminal-tab-pill.is-active .terminal-tab-title,
+[data-theme-group="light"] .terminal-tab-pill.is-active .terminal-tab-x {
+  background: hsl(var(--accent)) !important;
+  border-color: hsl(var(--primary)) !important;
+  color: hsl(var(--accent-foreground)) !important;
+}
+
+[data-theme-group="light"] .port-preset-chip.is-active,
+[data-theme-group="light"] .mcp-config-tabs button.is-active,
+[data-theme-group="light"] .mcp-config-tabs button[aria-selected="true"],
+[data-theme-group="light"] .desktop-proxy-modes button.is-active {
+  background: hsl(var(--primary)) !important;
+  border-color: hsl(var(--primary)) !important;
+  color: hsl(var(--primary-foreground)) !important;
+}
+
+.theme-group-divider {
+  width: 1px;
+  height: 12px;
+  background: hsl(var(--border));
+  margin: 0 2px;
+}

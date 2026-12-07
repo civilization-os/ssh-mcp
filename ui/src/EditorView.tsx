@@ -183,13 +183,13 @@ export function EditorView({ sessionId, filePath, lang = "zh", monacoTheme = "vs
   const charsCount = docStats.chars;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%", width: "100%", backgroundColor: "#0e1722", borderLeft: "1px solid #1f2d3a", position: "relative" }}>
+    <div style={{ display: "flex", flexDirection: "column", height: "100%", width: "100%", backgroundColor: "hsl(var(--background))", borderLeft: "1px solid hsl(var(--border))", position: "relative" }}>
       {/* Editor Header */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0 12px", height: "42px", minHeight: "42px", borderBottom: "1px solid #1a2634", background: "#0b111a" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0 12px", height: "42px", minHeight: "42px", borderBottom: "1px solid hsl(var(--border))", background: "hsl(var(--card))" }}>
         <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
-          <FileCode size={16} style={{ color: "#2dd4bf", flexShrink: 0 }} />
+          <FileCode size={16} style={{ color: "hsl(var(--primary))", flexShrink: 0 }} />
           <div style={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
-            <span style={{ fontWeight: 650, fontSize: "13px", color: "#f1f5f9", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            <span style={{ fontWeight: 650, fontSize: "13px", color: "hsl(var(--foreground))", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
               {fileName}
             </span>
             {isDirty ? (
@@ -223,14 +223,14 @@ export function EditorView({ sessionId, filePath, lang = "zh", monacoTheme = "vs
               </span>
             )}
           </div>
-          <span style={{ fontSize: "11px", color: "#64748b", fontFamily: "monospace", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={filePath}>
+          <span style={{ fontSize: "11px", color: "hsl(var(--muted-foreground))", fontFamily: "monospace", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={filePath}>
             {filePath}
           </span>
         </div>
 
         {/* Action buttons */}
         <div style={{ display: "flex", alignItems: "center", gap: "8px", flexShrink: 0 }}>
-          <div className="tabular-nums" style={{ fontSize: "11px", color: "#64748b", fontFamily: "monospace", paddingRight: "4px" }}>
+          <div className="tabular-nums" style={{ fontSize: "11px", color: "hsl(var(--muted-foreground))", fontFamily: "monospace", paddingRight: "4px" }}>
             {linesCount} {t("editorLines")} · {charsCount} {t("editorChars")}
           </div>
           <button
@@ -242,9 +242,9 @@ export function EditorView({ sessionId, filePath, lang = "zh", monacoTheme = "vs
               height: "28px",
               fontSize: "11px",
               gap: "5px",
-              background: isDirty && !blockedReason ? "#0f766e" : "#1e293b",
-              borderColor: isDirty && !blockedReason ? "#14b8a6" : "#334155",
-              color: isDirty && !blockedReason ? "#e6fffa" : "#94a3b8",
+              background: isDirty && !blockedReason ? "hsl(var(--primary))" : "hsl(var(--secondary))",
+              borderColor: isDirty && !blockedReason ? "hsl(var(--primary))" : "hsl(var(--border))",
+              color: isDirty && !blockedReason ? "hsl(var(--primary-foreground))" : "hsl(var(--muted-foreground))",
             }}
             title="Ctrl+S"
           >
@@ -254,7 +254,7 @@ export function EditorView({ sessionId, filePath, lang = "zh", monacoTheme = "vs
           <button
             onClick={handleRequestClose}
             className="shadcn-btn shadcn-btn-ghost"
-            style={{ width: "28px", height: "28px", padding: 0, color: "#94a3b8" }}
+            style={{ width: "28px", height: "28px", padding: 0, color: "hsl(var(--muted-foreground))" }}
             title={t("editorClose")}
           >
             <X size={15} />
@@ -308,7 +308,7 @@ export function EditorView({ sessionId, filePath, lang = "zh", monacoTheme = "vs
             gap: "10px",
             padding: "24px",
             textAlign: "center",
-            color: "#cbd5e1",
+            color: "hsl(var(--foreground))",
             fontSize: "13px",
           }}>
             <FileCode size={28} style={{ color: "#f59e0b" }} />

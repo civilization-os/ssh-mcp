@@ -53,6 +53,8 @@ contextBridge.exposeInMainWorld("sshMcpDesktop", {
   checkForUpdates: (): Promise<DesktopUpdateState> => ipcRenderer.invoke("desktop:check-for-updates"),
   downloadUpdate: (): Promise<DesktopUpdateState> => ipcRenderer.invoke("desktop:download-update"),
   installUpdate: (): Promise<void> => ipcRenderer.invoke("desktop:install-update"),
+  setTitleBarTheme: (overlay: { color: string; symbolColor: string }): Promise<void> =>
+    ipcRenderer.invoke("desktop:set-titlebar-theme", overlay),
   quit: (): Promise<void> => ipcRenderer.invoke("desktop:quit"),
   onStateChanged: (listener: (state: DesktopState) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, state: DesktopState) => listener(state);
