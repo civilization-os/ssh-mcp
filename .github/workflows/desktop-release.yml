@@ -14,6 +14,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -60,9 +62,42 @@ jobs:
               throw "Release asset was not generated: $asset"
             }
           }
+          $prevTag = (git tag --sort=-v:refname | Where-Object { $_ -ne $tag } | Select-Object -First 1)
+          $range = if ($prevTag) { "$prevTag..$tag" } else { $tag }
+          $commits = @(git log $range --no-merges --pretty=format:"%h %s")
+
+          $features = @($commits | Where-Object { $_ -match "^[0-9a-f]+ feat(\([^)]+\))?:" })
+          $fixes = @($commits | Where-Object { $_ -match "^[0-9a-f]+ fix(\([^)]+\))?:" })
+          $others = @($commits | Where-Object { $_ -notmatch "^[0-9a-f]+ (feat|fix)(\([^)]+\))?:" })
+
+          $notes = New-Object System.Collections.Generic.List[string]
+          $notes.Add("## What's Changed")
+          $notes.Add("")
+          if ($features.Count -gt 0) {
+            $notes.Add("### Features")
+            foreach ($c in $features) { $notes.Add("- $c") }
+            $notes.Add("")
+          }
+          if ($fixes.Count -gt 0) {
+            $notes.Add("### Fixes")
+            foreach ($c in $fixes) { $notes.Add("- $c") }
+            $notes.Add("")
+          }
+          if ($others.Count -gt 0) {
+            $notes.Add("### Maintenance & Refactors")
+            foreach ($c in $others) { $notes.Add("- $c") }
+            $notes.Add("")
+          }
+          if ($prevTag) {
+            $notes.Add("**Full Changelog**: https://github.com/civilization-os/ssh-mcp/compare/$prevTag...$tag")
+          }
+          $notesFile = "release/release-notes.md"
+          Set-Content -LiteralPath $notesFile -Value ($notes -join "`n") -Encoding utf8
+
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
+            gh release edit $tag --notes-file $notesFile
             gh release upload $tag $assets --clobber
           } else {
-            gh release create $tag $assets --title $version --generate-notes --verify-tag
+            gh release create $tag $assets --title $version --notes-file $notesFile --verify-tag
           }
