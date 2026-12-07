@@ -36,6 +36,72 @@ import {
 } from "lucide-react";
 
 const API_BASE = "";
+const COMMON_REMOTE_DIRS = ["/", "/root", "/home", "/etc", "/var/log", "/opt", "/tmp", "/usr/local"];
+
+function loadRecentPaths(sessionId: string): string[] {
+  try {
+    const raw = window.localStorage.getItem(`ssh-mcp-sftp-recent:${sessionId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentPath(sessionId: string, dirPath: string): string[] {
+  const prev = loadRecentPaths(sessionId).filter(p => p !== dirPath);
+  const next = [dirPath, ...prev].slice(0, 12);
+  try {
+    window.localStorage.setItem(`ssh-mcp-sftp-recent:${sessionId}`, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+  return next;
+}
+
+function removeRecentPath(sessionId: string, dirPath: string): string[] {
+  const next = loadRecentPaths(sessionId).filter(p => p !== dirPath);
+  try {
+    window.localStorage.setItem(`ssh-mcp-sftp-recent:${sessionId}`, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+  return next;
+}
+
+function clearRecentPaths(sessionId: string): string[] {
+  try {
+    window.localStorage.removeItem(`ssh-mcp-sftp-recent:${sessionId}`);
+  } catch {
+    // ignore storage errors
+  }
+  return [];
+}
+
+function loadPinnedPaths(sessionId: string): string[] {
+  try {
+    const raw = window.localStorage.getItem(`ssh-mcp-sftp-pinned:${sessionId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function togglePinnedPath(sessionId: string, dirPath: string): string[] {
+  const prev = loadPinnedPaths(sessionId);
+  const next = prev.includes(dirPath)
+    ? prev.filter(p => p !== dirPath)
+    : [dirPath, ...prev].slice(0, 12);
+  try {
+    window.localStorage.setItem(`ssh-mcp-sftp-pinned:${sessionId}`, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+  return next;
+}
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -89,6 +155,29 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
   const [copiedPath, setCopiedPath] = useState(false);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [sudoUser, setSudoUser] = useState<string>("");
+  const [showDirDropdown, setShowDirDropdown] = useState(false);
+  const [recentPaths, setRecentPaths] = useState<string[]>(() => loadRecentPaths(sessionId));
+  const [pinnedPaths, setPinnedPaths] = useState<string[]>(() => loadPinnedPaths(sessionId));
+  const dirDropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setRecentPaths(loadRecentPaths(sessionId));
+      setPinnedPaths(loadPinnedPaths(sessionId));
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [sessionId]);
+
+  useEffect(() => {
+    if (!showDirDropdown) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (dirDropdownRef.current && !dirDropdownRef.current.contains(e.target as Node)) {
+        setShowDirDropdown(false);
+      }
+    };
+    window.addEventListener("mousedown", onMouseDown);
+    return () => window.removeEventListener("mousedown", onMouseDown);
+  }, [showDirDropdown]);
 
   // Transfer queue & state
   const [transfers, setTransfers] = useState<TransferItem[]>([]);
@@ -154,6 +243,7 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
         });
         setFiles(parsedFiles);
         setPath(targetPath);
+        setRecentPaths(saveRecentPath(sessionId, targetPath));
       } else {
         showStatus(data.error || data.content?.[0]?.text || "Failed to load directory", "error");
       }
@@ -694,7 +784,7 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
         </button>
 
         {/* Path Bar: Interactive Breadcrumbs or Text Input */}
-        <div style={{ flex: 1, minWidth: "220px", display: "flex", alignItems: "center", gap: "6px" }}>
+        <div ref={dirDropdownRef} style={{ flex: 1, minWidth: "220px", display: "flex", alignItems: "center", gap: "6px", position: "relative" }}>
           {isEditingPath ? (
             <div style={{ flex: 1, display: "flex", alignItems: "center", gap: "6px" }}>
               <input
@@ -754,6 +844,219 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
                   {i < arr.length - 1 && <span style={{ color: "#475569", margin: "0 2px" }}>/</span>}
                 </span>
               ))}
+            </div>
+          )}
+
+          {/* Quick Directory Dropdown */}
+          <button
+            type="button"
+            onClick={() => setShowDirDropdown(prev => !prev)}
+            className="shadcn-btn shadcn-btn-outline"
+            style={{ width: "32px", height: "32px", padding: 0, flexShrink: 0 }}
+            title={lang === "zh" ? "快捷目录与最近访问" : "Quick & recent directories"}
+            aria-label={lang === "zh" ? "快捷目录" : "Quick directories"}
+          >
+            <ChevronDown size={14} style={{ transform: showDirDropdown ? "rotate(180deg)" : "none", transition: "transform 0.15s ease" }} />
+          </button>
+
+          {showDirDropdown && (
+            <div
+              style={{
+                position: "absolute",
+                top: "calc(100% + 6px)",
+                left: 0,
+                right: 0,
+                zIndex: 60,
+                background: "hsl(var(--popover))",
+                border: "1px solid hsl(var(--border))",
+                borderRadius: "8px",
+                boxShadow: "0 16px 36px rgba(0, 0, 0, 0.35)",
+                padding: "6px",
+                maxHeight: "300px",
+                overflowY: "auto",
+              }}
+            >
+              {/* Session Pinned Directories */}
+              <div style={{ marginBottom: "6px" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "4px 8px" }}>
+                  <span style={{ fontSize: "10px", fontWeight: 600, color: "hsl(var(--muted-foreground))", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                    {lang === "zh" ? "当前会话收藏" : "Session Bookmarks"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setPinnedPaths(togglePinnedPath(sessionId, path))}
+                    style={{
+                      background: "transparent",
+                      border: "none",
+                      color: "hsl(var(--primary))",
+                      fontSize: "11px",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      padding: 0,
+                    }}
+                  >
+                    {pinnedPaths.includes(path)
+                      ? (lang === "zh" ? "取消收藏当前" : "Unpin current")
+                      : (lang === "zh" ? "+ 收藏当前目录" : "+ Pin current")}
+                  </button>
+                </div>
+                {pinnedPaths.length > 0 && pinnedPaths.map(dir => (
+                  <div
+                    key={`pinned:${dir}`}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "6px",
+                      borderRadius: "6px",
+                      background: path === dir ? "hsl(var(--accent))" : "transparent",
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowDirDropdown(false);
+                        void loadFiles(dir);
+                      }}
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "7px",
+                        padding: "6px 8px",
+                        border: "none",
+                        background: "transparent",
+                        color: "hsl(var(--foreground))",
+                        fontSize: "12px",
+                        fontFamily: "monospace",
+                        cursor: "pointer",
+                        textAlign: "left",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      <Folder size={13} style={{ color: "#2dd4bf", flexShrink: 0 }} />
+                      <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{dir}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPinnedPaths(togglePinnedPath(sessionId, dir))}
+                      style={{ background: "none", border: "none", color: "hsl(var(--muted-foreground))", cursor: "pointer", padding: "4px 6px" }}
+                      title={lang === "zh" ? "取消收藏" : "Remove bookmark"}
+                    >
+                      <X size={11} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              {recentPaths.length > 0 && (
+                <div style={{ marginBottom: "6px" }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "4px 8px" }}>
+                    <span style={{ fontSize: "10px", fontWeight: 600, color: "hsl(var(--muted-foreground))", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                      {lang === "zh" ? "当前会话历史" : "Session History"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setRecentPaths(clearRecentPaths(sessionId))}
+                      style={{ background: "transparent", border: "none", color: "hsl(var(--muted-foreground))", fontSize: "11px", cursor: "pointer", padding: 0 }}
+                    >
+                      {lang === "zh" ? "清空" : "Clear"}
+                    </button>
+                  </div>
+                  {recentPaths.map(dir => (
+                    <div
+                      key={`recent:${dir}`}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "6px",
+                        borderRadius: "6px",
+                        background: path === dir ? "hsl(var(--accent))" : "transparent",
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowDirDropdown(false);
+                          void loadFiles(dir);
+                        }}
+                        style={{
+                          flex: 1,
+                          minWidth: 0,
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "7px",
+                          padding: "6px 8px",
+                          border: "none",
+                          background: "transparent",
+                          color: "hsl(var(--foreground))",
+                          fontSize: "12px",
+                          fontFamily: "monospace",
+                          cursor: "pointer",
+                          textAlign: "left",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        <Folder size={13} style={{ color: "#f59e0b", flexShrink: 0 }} />
+                        <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{dir}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRecentPaths(removeRecentPath(sessionId, dir))}
+                        style={{ background: "none", border: "none", color: "hsl(var(--muted-foreground))", cursor: "pointer", padding: "4px 6px" }}
+                        title={lang === "zh" ? "移除记录" : "Remove history entry"}
+                      >
+                        <X size={11} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div>
+                <div style={{ fontSize: "10px", fontWeight: 600, color: "hsl(var(--muted-foreground))", padding: "4px 8px", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                  {lang === "zh" ? "常用目录" : "Common Directories"}
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "4px" }}>
+                  {COMMON_REMOTE_DIRS.map(dir => (
+                    <button
+                      key={`common:${dir}`}
+                      type="button"
+                      onClick={() => {
+                        setShowDirDropdown(false);
+                        void loadFiles(dir);
+                      }}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "6px",
+                        padding: "5px 8px",
+                        border: "1px solid hsl(var(--border) / 0.6)",
+                        borderRadius: "6px",
+                        background: path === dir ? "hsl(var(--accent))" : "transparent",
+                        color: "hsl(var(--foreground))",
+                        fontSize: "12px",
+                        fontFamily: "monospace",
+                        cursor: "pointer",
+                        textAlign: "left",
+                      }}
+                    >
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                        <Folder size={12} style={{ color: "#f59e0b", flexShrink: 0 }} />
+                        <span>{dir}</span>
+                      </span>
+                      {path === dir && <Check size={11} style={{ color: "hsl(var(--primary))", flexShrink: 0 }} />}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           )}
 
