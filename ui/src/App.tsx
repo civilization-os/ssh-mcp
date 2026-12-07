@@ -828,7 +828,7 @@ export default function App() {
                     display: "flex",
                     alignItems: "center",
                     padding: "8px 12px",
-                    width: sidebarCollapsed ? "40px" : "220px",
+                    width: sidebarCollapsed ? "40px" : "100%",
                     height: "36px",
                     borderRadius: "6px",
                     cursor: "pointer",

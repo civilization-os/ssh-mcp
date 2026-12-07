@@ -3850,3 +3850,190 @@ table th,
 [data-theme-group="light"] .desktop-settings-entry button:hover {
   background: hsl(var(--secondary) / 0.7) !important;
 }
+
+
+/* ==========================================================================
+   Light-Group Fixes for Desktop Settings Dialog & Sidebar Navigation
+   ========================================================================== */
+
+/* 1. Sidebar Navigation Hover & Active */
+[data-theme-group="light"] .rail-nav-item {
+  color: hsl(var(--muted-foreground)) !important;
+}
+
+[data-theme-group="light"] .rail-nav-item:hover {
+  color: hsl(var(--foreground)) !important;
+  background: hsl(var(--secondary)) !important;
+}
+
+[data-theme-group="light"] .rail-nav-item.is-active {
+  color: hsl(var(--accent-foreground)) !important;
+  background: hsl(var(--accent)) !important;
+  box-shadow: inset 2px 0 0 hsl(var(--primary)) !important;
+}
+
+/* 2. Application Settings Dialog Header, Cards & Footer */
+[data-theme-group="light"] .desktop-settings-dialog > header {
+  background: hsl(var(--card)) !important;
+  border-bottom-color: hsl(var(--border)) !important;
+}
+
+[data-theme-group="light"] .desktop-settings-heading > span,
+[data-theme-group="light"] .desktop-settings-card-title > span {
+  background: hsl(var(--secondary)) !important;
+  border-color: hsl(var(--border)) !important;
+  color: hsl(var(--primary)) !important;
+}
+
+[data-theme-group="light"] .desktop-settings-close {
+  color: hsl(var(--muted-foreground)) !important;
+}
+
+[data-theme-group="light"] .desktop-settings-close:hover {
+  background: hsl(var(--secondary)) !important;
+  border-color: hsl(var(--border)) !important;
+  color: hsl(var(--foreground)) !important;
+}
+
+[data-theme-group="light"] .desktop-settings-body {
+  background: hsl(var(--background)) !important;
+}
+
+[data-theme-group="light"] .desktop-settings-card {
+  background: hsl(var(--card)) !important;
+  border-color: hsl(var(--border)) !important;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05) !important;
+}
+
+[data-theme-group="light"] .desktop-settings-card-footer {
+  border-top-color: hsl(var(--border)) !important;
+}
+
+[data-theme-group="light"] .desktop-settings-card-footer > p,
+[data-theme-group="light"] .desktop-settings-dialog p,
+[data-theme-group="light"] .desktop-settings-dialog small,
+[data-theme-group="light"] .desktop-auto-update {
+  color: hsl(var(--muted-foreground)) !important;
+}
+
+[data-theme-group="light"] .desktop-settings-primary {
+  background: hsl(var(--primary)) !important;
+  border-color: hsl(var(--primary)) !important;
+  color: hsl(var(--primary-foreground)) !important;
+}
+
+/* 3. Proxy Mode Switcher & Fields */
+[data-theme-group="light"] .desktop-proxy-modes {
+  background: hsl(var(--secondary)) !important;
+  border-color: hsl(var(--border)) !important;
+}
+
+[data-theme-group="light"] .desktop-proxy-modes button {
+  background: transparent !important;
+  color: hsl(var(--muted-foreground)) !important;
+}
+
+[data-theme-group="light"] .desktop-proxy-modes button.is-active {
+  background: hsl(var(--primary)) !important;
+  color: hsl(var(--primary-foreground)) !important;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.14) !important;
+}
+
+[data-theme-group="light"] .desktop-proxy-fields label {
+  color: hsl(var(--foreground)) !important;
+}
+
+[data-theme-group="light"] .desktop-proxy-fields input {
+  background: hsl(var(--background)) !important;
+  border-color: hsl(var(--border)) !important;
+  color: hsl(var(--foreground)) !important;
+}
+
+[data-theme-group="light"] .desktop-proxy-secret button {
+  background: hsl(var(--secondary)) !important;
+  border-color: hsl(var(--border)) !important;
+  color: hsl(var(--foreground)) !important;
+}
+
+/* 4. Online Update Card & Release Notes */
+[data-theme-group="light"] .update-phase {
+  background: hsl(var(--secondary)) !important;
+  border-color: hsl(var(--border)) !important;
+  color: hsl(var(--foreground)) !important;
+}
+
+[data-theme-group="light"] .update-phase.phase-available,
+[data-theme-group="light"] .update-phase.phase-downloaded {
+  background: hsl(var(--accent)) !important;
+  border-color: hsl(var(--primary) / 0.45) !important;
+  color: hsl(var(--accent-foreground)) !important;
+}
+
+[data-theme-group="light"] .desktop-update-version {
+  background: hsl(var(--secondary) / 0.65) !important;
+  border-color: hsl(var(--border)) !important;
+}
+
+[data-theme-group="light"] .desktop-update-version span {
+  color: hsl(var(--muted-foreground)) !important;
+}
+
+[data-theme-group="light"] .desktop-update-version strong {
+  color: hsl(var(--foreground)) !important;
+}
+
+[data-theme-group="light"] .version-line {
+  background: hsl(var(--border)) !important;
+}
+
+[data-theme-group="light"] .desktop-update-progress > div {
+  background: hsl(var(--secondary)) !important;
+}
+
+[data-theme-group="light"] .desktop-update-progress i {
+  background: hsl(var(--primary)) !important;
+}
+
+[data-theme-group="light"] .desktop-update-progress p {
+  color: hsl(var(--muted-foreground)) !important;
+}
+
+[data-theme-group="light"] .desktop-release-notes {
+  background: hsl(var(--secondary) / 0.45) !important;
+  border-color: hsl(var(--border)) !important;
+}
+
+[data-theme-group="light"] .desktop-release-notes summary {
+  background: hsl(var(--secondary) / 0.7) !important;
+  color: hsl(var(--foreground)) !important;
+}
+
+[data-theme-group="light"] .desktop-release-notes-content,
+[data-theme-group="light"] .desktop-release-notes-content pre,
+[data-theme-group="light"] .desktop-release-notes pre,
+[data-theme-group="light"] .desktop-release-notes-content h1,
+[data-theme-group="light"] .desktop-release-notes-content h2,
+[data-theme-group="light"] .desktop-release-notes-content h3,
+[data-theme-group="light"] .desktop-release-notes-content h4,
+[data-theme-group="light"] .desktop-release-notes-content h5,
+[data-theme-group="light"] .desktop-release-notes-content h6,
+[data-theme-group="light"] .desktop-release-notes-content strong {
+  color: hsl(var(--foreground)) !important;
+}
+
+[data-theme-group="light"] .desktop-release-notes-content a {
+  color: hsl(var(--primary)) !important;
+}
+
+[data-theme-group="light"] .desktop-release-notes-content code,
+[data-theme-group="light"] .desktop-release-notes-content tt {
+  background: hsl(var(--card)) !important;
+  border-color: hsl(var(--border)) !important;
+  color: hsl(var(--primary)) !important;
+}
+
+[data-theme-group="light"] .desktop-update-message {
+  background: hsl(var(--secondary) / 0.65) !important;
+  border-color: hsl(var(--border)) !important;
+  color: hsl(var(--foreground)) !important;
+}
