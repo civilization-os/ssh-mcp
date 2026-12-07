@@ -3723,3 +3723,130 @@ table th,
   background: hsl(var(--border));
   margin: 0 2px;
 }
+
+
+/* ==========================================================================
+   Unified Theme Accent & Light-Group Fixes (All Light Themes: Daylight + Paper)
+   ========================================================================== */
+
+/* 1. Brand / accent marks follow --primary across ALL themes (no hardcoded teal) */
+.rail-workspace-mark,
+.session-card-icon,
+.mcp-setup-entry i {
+  color: hsl(var(--primary)) !important;
+  border-color: hsl(var(--primary) / 0.28) !important;
+  background: hsl(var(--primary) / 0.1) !important;
+}
+
+/* 2. Desktop Titlebar — Full Light-Group Support */
+[data-theme-group="light"] .desktop-titlebar-wordmark strong,
+[data-theme-group="light"] .desktop-titlebar-wordmark i,
+[data-theme-group="light"] .desktop-titlebar-context-copy strong {
+  color: hsl(var(--foreground)) !important;
+}
+
+[data-theme-group="light"] .desktop-titlebar-wordmark em,
+[data-theme-group="light"] .desktop-titlebar-context-copy small,
+[data-theme-group="light"] .desktop-titlebar-version {
+  color: hsl(var(--muted-foreground)) !important;
+}
+
+[data-theme-group="light"] .desktop-titlebar-context-icon {
+  background: hsl(var(--secondary)) !important;
+  border-color: hsl(var(--border)) !important;
+  color: hsl(var(--primary)) !important;
+}
+
+[data-theme-group="light"] .desktop-titlebar-status {
+  background: hsl(var(--secondary)) !important;
+  border-color: hsl(var(--border)) !important;
+  color: hsl(var(--muted-foreground)) !important;
+}
+
+[data-theme-group="light"] .desktop-titlebar-status.is-enabled {
+  background: hsl(var(--accent)) !important;
+  border-color: hsl(var(--primary) / 0.45) !important;
+  color: hsl(var(--accent-foreground)) !important;
+}
+
+[data-theme-group="light"] .desktop-titlebar-status.is-enabled i {
+  background: hsl(var(--primary)) !important;
+  box-shadow: 0 0 6px hsl(var(--primary) / 0.45) !important;
+}
+
+/* 3. Left MCP Authorization Card — Light-Group Support */
+[data-theme-group="light"] .desktop-mcp-gate {
+  border-bottom-color: hsl(var(--border)) !important;
+}
+
+[data-theme-group="light"] .desktop-mcp-toggle {
+  background: hsl(var(--secondary) / 0.65) !important;
+  border-color: hsl(var(--border)) !important;
+  color: hsl(var(--foreground)) !important;
+  box-shadow: none !important;
+}
+
+[data-theme-group="light"] .desktop-mcp-toggle:hover:not(:disabled) {
+  background: hsl(var(--secondary)) !important;
+  border-color: hsl(var(--primary) / 0.45) !important;
+}
+
+[data-theme-group="light"] .desktop-mcp-toggle.is-enabled {
+  background: hsl(var(--accent)) !important;
+  border-color: hsl(var(--primary) / 0.45) !important;
+  color: hsl(var(--foreground)) !important;
+  box-shadow: inset 3px 0 0 hsl(var(--primary)), 0 2px 10px hsl(var(--primary) / 0.1) !important;
+}
+
+[data-theme-group="light"] .desktop-mcp-copy strong {
+  color: hsl(var(--foreground)) !important;
+}
+
+[data-theme-group="light"] .desktop-mcp-copy small {
+  color: hsl(var(--muted-foreground)) !important;
+}
+
+[data-theme-group="light"] .desktop-mcp-signal {
+  background: hsl(var(--muted-foreground)) !important;
+}
+
+[data-theme-group="light"] .desktop-mcp-toggle.is-enabled .desktop-mcp-signal,
+[data-theme-group="light"] .desktop-mcp-toggle.is-enabled .desktop-mcp-switch {
+  background: hsl(var(--primary)) !important;
+  border-color: hsl(var(--primary)) !important;
+}
+
+[data-theme-group="light"] .desktop-mcp-switch {
+  background: hsl(var(--border)) !important;
+  border-color: hsl(var(--border)) !important;
+}
+
+/* 4. Sidebar Navigation Container, Kbd Badges & Session Card Badges */
+[data-theme-group="light"] .rail-navigation {
+  background: hsl(var(--secondary) / 0.45) !important;
+  border-color: hsl(var(--border)) !important;
+}
+
+[data-theme-group="light"] .cmd-palette-trigger kbd,
+[data-theme-group="light"] .cmd-palette-input-row kbd {
+  background: hsl(var(--card)) !important;
+  border-color: hsl(var(--border)) !important;
+  color: hsl(var(--muted-foreground)) !important;
+}
+
+[data-theme-group="light"] .session-card-foot em {
+  background: hsl(var(--card)) !important;
+  border-color: hsl(var(--border)) !important;
+  color: hsl(var(--muted-foreground)) !important;
+}
+
+[data-theme-group="light"] .mcp-setup-entry button,
+[data-theme-group="light"] .desktop-settings-entry button {
+  background: transparent !important;
+  color: hsl(var(--foreground)) !important;
+}
+
+[data-theme-group="light"] .mcp-setup-entry button:hover,
+[data-theme-group="light"] .desktop-settings-entry button:hover {
+  background: hsl(var(--secondary) / 0.7) !important;
+}

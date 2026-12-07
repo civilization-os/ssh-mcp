@@ -944,15 +944,12 @@ export default function App() {
           <div className="rail-version" style={{
             flexShrink: 0,
             padding: "10px 14px",
-            borderTop: "1px solid hsl(var(--border) / 0.5)",
-            fontSize: "11px",
-            fontFamily: "monospace",
+            borderTop: "1px solid hsl(var(--border) / 0.6)",
             display: "flex",
+            flexDirection: "column",
             alignItems: "center",
-            justifyContent: "space-between",
-            gap: "8px",
+            gap: "7px",
           }}>
-            <span>ssh-mcp v{serverVersion}</span>
             <div className="theme-swatch-bar" role="radiogroup" aria-label={lang === "zh" ? "界面主题" : "Theme"}>
               {DARK_THEMES.map(theme => (
                 <button
@@ -982,6 +979,9 @@ export default function App() {
                 />
               ))}
             </div>
+            <span style={{ fontSize: "11px", fontFamily: "monospace", opacity: 0.85 }}>
+              ssh-mcp v{serverVersion}
+            </span>
           </div>
         )}
       </div>
@@ -1046,9 +1046,9 @@ export default function App() {
                             width: "52px",
                             height: "52px",
                             borderRadius: "14px",
-                            background: "rgba(45, 212, 191, 0.12)",
-                            border: "1px solid rgba(45, 212, 191, 0.28)",
-                            color: "#2dd4bf",
+                            background: "hsl(var(--primary) / 0.12)",
+                            border: "1px solid hsl(var(--primary) / 0.28)",
+                            color: "hsl(var(--primary))",
                             display: "inline-flex",
                             alignItems: "center",
                             justifyContent: "center",
@@ -1812,9 +1812,9 @@ function InlineInfoItem({ label, value, iconType }: { label: string; value: stri
   const getIcon = () => {
     switch (iconType) {
       case 'host':
-        return <Server size={13} style={{ color: "#2dd4bf", flexShrink: 0 }} />;
+        return <Server size={13} style={{ color: "hsl(var(--primary))", flexShrink: 0 }} />;
       case 'auth':
-        return <ShieldCheck size={13} style={{ color: "#38bdf8", flexShrink: 0 }} />;
+        return <ShieldCheck size={13} style={{ color: "hsl(var(--primary))", flexShrink: 0 }} />;
       default:
         return null;
     }
