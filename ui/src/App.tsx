@@ -1,17 +1,18 @@
-import { useEffect, useState, useRef } from "react";
+import { lazy, Suspense, useEffect, useState, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
 import { GsapAnimatedNumber } from "./GsapAnimatedNumber";
-import { EditorView } from "./EditorView";
-import { SftpView } from "./SftpView";
-import { MonitorView } from "./MonitorView";
-import { TerminalPanel } from "./TerminalPanel";
 import { translations } from "./i18n";
 import type { Language } from "./i18n";
 import { DesktopSettingsControl } from "./DesktopSettings";
 import { McpSetupControl } from "./McpSetup";
 import { DARK_THEMES, LIGHT_THEMES, THEMES, applyThemeToDocument, getSavedTheme, getThemePreset, saveTheme, type ThemeId } from "./themes";
+
+const EditorView = lazy(() => import("./EditorView").then(m => ({ default: m.EditorView })));
+const SftpView = lazy(() => import("./SftpView").then(m => ({ default: m.SftpView })));
+const MonitorView = lazy(() => import("./MonitorView").then(m => ({ default: m.MonitorView })));
+const TerminalPanel = lazy(() => import("./TerminalPanel").then(m => ({ default: m.TerminalPanel })));
 
 gsap.registerPlugin(useGSAP);
 import {
@@ -800,13 +801,13 @@ export default function App() {
         {/* Tab Selection - Upgraded */}
         {selectedSessionId && (
           <div className="rail-navigation" style={{
-            padding: "8px 0", 
-            borderBottom: "1px solid hsl(var(--border))", 
-            display: "flex", 
-            flexDirection: "column", 
+            padding: "6px 0",
+            borderBottom: "1px solid hsl(var(--border))",
+            display: "flex",
+            flexDirection: "column",
             gap: "2px",
-            alignItems: "center",
-            width: "100%",
+            alignItems: "stretch",
+            alignSelf: "stretch",
             position: "relative",
             flexShrink: 0
           }}>
@@ -956,7 +957,7 @@ export default function App() {
                   role="radio"
                   aria-checked={themeId === theme.id}
                   className={`theme-swatch-btn ${themeId === theme.id ? "is-active" : ""}`}
-                  style={{ background: `linear-gradient(135deg, ${theme.swatchBg} 45%, ${theme.swatch} 55%)` }}
+                  style={{ backgroundImage: `linear-gradient(135deg, ${theme.swatchBg} 49%, ${theme.swatch} 51%)` }}
                   onClick={() => setThemeId(theme.id)}
                   title={lang === "zh" ? `深色组 · ${theme.nameZh}` : `Dark · ${theme.nameEn}`}
                   aria-label={lang === "zh" ? theme.nameZh : theme.nameEn}
@@ -970,7 +971,7 @@ export default function App() {
                   role="radio"
                   aria-checked={themeId === theme.id}
                   className={`theme-swatch-btn ${themeId === theme.id ? "is-active" : ""}`}
-                  style={{ background: `linear-gradient(135deg, ${theme.swatchBg} 45%, ${theme.swatch} 55%)` }}
+                  style={{ backgroundImage: `linear-gradient(135deg, ${theme.swatchBg} 49%, ${theme.swatch} 51%)` }}
                   onClick={() => setThemeId(theme.id)}
                   title={lang === "zh" ? `浅色组 · ${theme.nameZh}` : `Light · ${theme.nameEn}`}
                   aria-label={lang === "zh" ? theme.nameZh : theme.nameEn}
@@ -1008,39 +1009,43 @@ export default function App() {
             </div>
           </div>
         ) : (
-          <div style={{ flex: 1, display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}>
-            <SelectedSessionView
-              session={sessions.find((s) => s.id === selectedSessionId) ?? null}
-              lang={lang}
-              onEdit={openEditModal}
-            />
-            <div 
-              ref={splitContainerRef}
-              style={{ flex: 1, position: "relative", overflow: "hidden", width: "100%", display: "flex" }}
-            >
+          <div className="monitor-chassis">
+            <div className="monitor-bezel">
+              <SelectedSessionView
+                session={sessions.find((s) => s.id === selectedSessionId) ?? null}
+                lang={lang}
+                onEdit={openEditModal}
+              />
+              <div className="monitor-screen-well">
+                <div 
+                  ref={splitContainerRef}
+                  style={{ flex: 1, position: "relative", overflow: "hidden", width: "100%", display: "flex" }}
+                >
               <div style={{ width: secondaryPane ? `${splitWidth}%` : "100%", height: "100%", overflow: "hidden", display: "flex", flexDirection: "column" }}>
                 <div style={{ display: "flex", flexDirection: "column", height: "100%", width: "100%", overflow: "hidden", position: "relative" }}>
                   <div style={{ display: activeTab === "terminal" ? "flex" : "none", flex: 1, height: "100%", width: "100%", overflow: "hidden", flexDirection: "column" }}>
                     {effectiveActiveShellId ? (
-                      <TerminalPanel
-                        wsBase={WS_BASE}
-                        shellId={effectiveActiveShellId}
-                        lang={lang}
-                        themeId={themeId}
-                        shells={filteredShells}
-                        activeShellId={effectiveActiveShellId}
-                        isTerminalTabActive={activeTab === "terminal"}
-                        onSelectShell={setActiveShellId}
-                        onCloseShell={handleCloseShell}
-                        onNewShell={handleOpenShell}
-                        tabNames={tabCustomNames}
-                        onRenameTab={(id, name) => setTabCustomNames(prev => ({ ...prev, [id]: name }))}
-                        isMaximized={terminalMaximized}
-                        onToggleMaximize={() => setTerminalMaximized(prev => !prev)}
-                      />
+                      <Suspense fallback={<div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", color: "hsl(var(--muted-foreground))", fontSize: "12px" }}>{lang === "zh" ? "正在加载终端模块..." : "Loading terminal..."}</div>}>
+                        <TerminalPanel
+                          wsBase={WS_BASE}
+                          shellId={effectiveActiveShellId}
+                          lang={lang}
+                          themeId={themeId}
+                          shells={filteredShells}
+                          activeShellId={effectiveActiveShellId}
+                          isTerminalTabActive={activeTab === "terminal"}
+                          onSelectShell={setActiveShellId}
+                          onCloseShell={handleCloseShell}
+                          onNewShell={handleOpenShell}
+                          tabNames={tabCustomNames}
+                          onRenameTab={(id, name) => setTabCustomNames(prev => ({ ...prev, [id]: name }))}
+                          isMaximized={terminalMaximized}
+                          onToggleMaximize={() => setTerminalMaximized(prev => !prev)}
+                        />
+                      </Suspense>
                     ) : (
                       <div style={{ display: "flex", flex: 1, alignItems: "center", justifyContent: "center" }}>
-                        <div className="shadcn-card" style={{ padding: "40px", maxWidth: "480px", textAlign: "center", margin: "20px" }}>
+                        <div className="shadcn-card terminal-welcome-screen" style={{ padding: "40px", maxWidth: "480px", textAlign: "center", margin: "20px" }}>
                           <div style={{
                             width: "52px",
                             height: "52px",
@@ -1072,7 +1077,9 @@ export default function App() {
                   {activeTab === "sftp" && (
                     <div style={{ display: "flex", flex: 1, height: "100%", width: "100%", overflow: "hidden" }}>
                       {sessions.find((s) => s.id === selectedSessionId)?.connected ? (
-                        <SftpView sessionId={selectedSessionId} lang={lang} onOpenFile={(path: string) => setSecondaryPane({ type: "editor", filePath: path })} />
+                        <Suspense fallback={<div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", color: "hsl(var(--muted-foreground))", fontSize: "12px" }}>{lang === "zh" ? "正在加载文件管理..." : "Loading SFTP..."}</div>}>
+                          <SftpView sessionId={selectedSessionId} lang={lang} onOpenFile={(path: string) => setSecondaryPane({ type: "editor", filePath: path })} />
+                        </Suspense>
                       ) : (
                         <div style={{ display: "flex", flex: 1, alignItems: "center", justifyContent: "center" }}>
                           <div className="shadcn-card" style={{ padding: "32px 36px", maxWidth: "420px", textAlign: "center", margin: "20px" }}>
@@ -1102,7 +1109,9 @@ export default function App() {
                   {activeTab === "monitor" && (
                     <div style={{ display: "flex", flex: 1, height: "100%", width: "100%", overflow: "hidden" }}>
                       {sessions.find((s) => s.id === selectedSessionId)?.connected ? (
-                        <MonitorView sessionId={selectedSessionId} lang={lang} />
+                        <Suspense fallback={<div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", color: "hsl(var(--muted-foreground))", fontSize: "12px" }}>{lang === "zh" ? "正在加载系统监控..." : "Loading monitor..."}</div>}>
+                          <MonitorView sessionId={selectedSessionId} lang={lang} />
+                        </Suspense>
                       ) : (
                         <div style={{ display: "flex", flex: 1, alignItems: "center", justifyContent: "center" }}>
                           <div className="shadcn-card" style={{ padding: "32px 36px", maxWidth: "420px", textAlign: "center", margin: "20px" }}>
@@ -1153,21 +1162,35 @@ export default function App() {
                     <div style={{ width: "1px", height: "100%", margin: "0 auto", backgroundColor: "hsl(var(--border))" }} />
                   </div>
                   <div style={{ width: `calc(${100 - splitWidth}% - 4px)`, height: "100%", overflow: "hidden" }}>
-                    {secondaryPane.type === "editor" && (
-                      <EditorView
-                        sessionId={selectedSessionId}
-                        filePath={secondaryPane.filePath || ""}
-                        lang={lang}
-                        monacoTheme={getThemePreset(themeId).monacoTheme}
-                        onClose={() => setSecondaryPane(null)}
-                      />
-                    )}
-                    {secondaryPane.type === "monitor" && (
-                      <MonitorView sessionId={selectedSessionId} lang={lang} />
-                    )}
+                    <Suspense fallback={<div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "hsl(var(--muted-foreground))", fontSize: "12px" }}>{lang === "zh" ? "正在加载组件..." : "Loading view..."}</div>}>
+                      {secondaryPane.type === "editor" && (
+                        <EditorView
+                          sessionId={selectedSessionId}
+                          filePath={secondaryPane.filePath || ""}
+                          lang={lang}
+                          monacoTheme={getThemePreset(themeId).monacoTheme}
+                          onClose={() => setSecondaryPane(null)}
+                        />
+                      )}
+                      {secondaryPane.type === "monitor" && (
+                        <MonitorView sessionId={selectedSessionId} lang={lang} />
+                      )}
+                    </Suspense>
                   </div>
                 </>
               )}
+                </div>
+              </div>
+              <div className="monitor-chin" aria-hidden="true">
+                <div className="monitor-chin-vents">
+                  <i /><i /><i /><i />
+                </div>
+                <span className="monitor-chin-brand">SSH-MCP // WORKSTATION DISPLAY</span>
+                <div className="monitor-chin-leds">
+                  <span className={`monitor-chin-led ${sessions.find((s) => s.id === selectedSessionId)?.connected ? "is-on" : ""}`} />
+                  <em>PWR</em>
+                </div>
+              </div>
             </div>
           </div>
         )}
@@ -1373,7 +1396,7 @@ export default function App() {
                 />
               </div>
 
-              <div style={{ display: "flex", flexDirection: "column", gap: "6px", width: "110px" }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: "6px", width: "136px", flexShrink: 0 }}>
                 <label style={{ fontSize: "12px", color: "hsl(var(--muted-foreground))" }}>{t("port")} *</label>
                 <input
                   type="text"
@@ -1764,40 +1787,45 @@ function SelectedSessionView({ session, lang, onEdit }: SelectedSessionViewProps
 
   return (
     <div className="session-context-bar" style={{
-      padding: "10px 16px", 
+      padding: "0 16px",
       display: "flex",
       alignItems: "center",
       justifyContent: "space-between",
-      gap: "20px",
+      gap: "16px",
     }}>
       {/* Session Title & Connection Info */}
-      <div style={{ display: "flex", alignItems: "center", gap: "14px", flex: 1, minWidth: 0 }}>
-        {/* Status Dot */}
+      <div style={{ display: "flex", alignItems: "center", gap: "12px", flex: 1, minWidth: 0 }}>
+        {/* Status LED Lens */}
         <div className={`context-status ${session.connected ? "is-online" : ""}`}><i /></div>
         
-        {/* Session Name */}
+        {/* Session Nameplate */}
         <span className="context-session-name" style={{ flexShrink: 0 }}>
           {session.label}{!session.connected && (lang === "zh" ? " (未连接)" : " (Disconnected)")}
         </span>
         
         <div className="context-divider" />
 
-        {/* Horizontal Info Items */}
-        <div style={{ display: "flex", alignItems: "center", gap: "16px", flex: 1, minWidth: 0, overflowX: "auto" }}>
+        {/* Recessed Telemetry Readouts */}
+        <div style={{ display: "flex", alignItems: "center", gap: "10px", flex: 1, minWidth: 0, overflowX: "auto" }}>
           <InlineInfoItem label={t("hostPort")} value={`${session.username}@${session.host}:${session.port}`} iconType="host" />
           <InlineInfoItem label={t("authStatus")} value={authLabel} iconType="auth" />
         </div>
       </div>
 
-      {/* Buttons */}
-      <div style={{ display: 'flex', gap: '8px' }}>
+      {/* Subtle Hardware Bezel Sensor */}
+      <div className="monitor-bezel-sensor" aria-hidden="true">
+        <span />
+      </div>
+
+      {/* Tactile Bezel Button */}
+      <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
         <button
           onClick={() => onEdit(session)}
           className="context-action"
           style={{
-            padding: '6px 12px',
+            padding: '0 12px',
             fontSize: '12px',
-            height: '32px',
+            height: '30px',
           }}
         >
           {t("editSession")}
@@ -1811,16 +1839,16 @@ function InlineInfoItem({ label, value, iconType }: { label: string; value: stri
   const getIcon = () => {
     switch (iconType) {
       case 'host':
-        return <Server size={13} style={{ color: "hsl(var(--primary))", flexShrink: 0 }} />;
+        return <Server size={12} style={{ color: "hsl(var(--primary))", flexShrink: 0 }} />;
       case 'auth':
-        return <ShieldCheck size={13} style={{ color: "hsl(var(--primary))", flexShrink: 0 }} />;
+        return <ShieldCheck size={12} style={{ color: "hsl(var(--primary))", flexShrink: 0 }} />;
       default:
         return null;
     }
   };
 
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0, fontSize: "12px" }}>
+    <div className="monitor-bezel-readout">
       {getIcon()}
       <span style={{ color: "hsl(var(--muted-foreground))", fontWeight: 400 }}>{label}:</span>
       <span style={{ color: "hsl(var(--foreground))", fontWeight: 600, whiteSpace: "nowrap" }} title={value}>{value}</span>

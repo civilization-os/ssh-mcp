@@ -269,17 +269,17 @@ export function EditorView({ sessionId, filePath, lang = "zh", monacoTheme = "vs
           justifyContent: "space-between",
           gap: "12px",
           padding: "8px 12px",
-          background: "rgba(245, 158, 11, 0.12)",
-          borderBottom: "1px solid rgba(245, 158, 11, 0.28)",
+          background: "rgba(245, 158, 11, 0.14)",
+          borderBottom: "1px solid rgba(245, 158, 11, 0.32)",
           fontSize: "12px",
-          color: "#fde68a",
+          color: "hsl(var(--foreground))",
         }}>
           <span>{t("editorUnsavedConfirm")}</span>
           <div style={{ display: "flex", gap: "6px", flexShrink: 0 }}>
             <button
               type="button"
-              className="shadcn-btn shadcn-btn-ghost"
-              style={{ height: "24px", padding: "0 8px", fontSize: "11px", color: "#e2e8f0" }}
+              className="shadcn-btn shadcn-btn-outline"
+              style={{ height: "24px", padding: "0 8px", fontSize: "11px" }}
               onClick={() => setConfirmClose(false)}
             >
               {t("editorKeepEditing")}

@@ -724,7 +724,7 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
           </h2>
           <div className="sftp-summary">
             {files.length} {t("sftpItemsSummary")} · {folderCount} {t("sftpFolderCount")} · {fileCount} {t("sftpFileCount")}
-            {selectedFile && <> · {t("sftpSelected")}: <code style={{ color: "#2dd4bf", fontWeight: 600 }}>{selectedFile.name}</code></>}
+            {selectedFile && <> · {t("sftpSelected")}: <code style={{ color: "hsl(var(--primary))", fontWeight: 600 }}>{selectedFile.name}</code></>}
           </div>
           <button
             type="button"
@@ -758,10 +758,10 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
             fontWeight: 500,
             padding: "6px 14px",
             borderRadius: "6px",
-            background: status.type === "success" ? "rgba(45, 212, 191, 0.12)" : "rgba(239, 68, 68, 0.12)",
-            border: `1px solid ${status.type === "success" ? "rgba(45, 212, 191, 0.35)" : "rgba(239, 68, 68, 0.35)"}`,
-            color: status.type === "success" ? "#2dd4bf" : "#f87171",
-            boxShadow: "0 4px 12px rgba(0,0,0,0.25)",
+            background: status.type === "success" ? "hsl(var(--accent))" : "rgba(239, 68, 68, 0.12)",
+            border: `1px solid ${status.type === "success" ? "hsl(var(--primary) / 0.45)" : "rgba(239, 68, 68, 0.35)"}`,
+            color: status.type === "success" ? "hsl(var(--accent-foreground))" : "#f87171",
+            boxShadow: "0 4px 12px rgba(15, 23, 42, 0.14)",
             animation: "fadeIn 0.2s ease",
           }}>
             {status.msg}
@@ -1063,11 +1063,11 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
           {/* Copy path button */}
           <button
             onClick={handleCopyPath}
-            className="shadcn-btn shadcn-btn-ghost"
-            style={{ width: "28px", height: "28px", padding: 0, color: "#94a3b8" }}
+            className="shadcn-btn shadcn-btn-outline"
+            style={{ width: "32px", height: "32px", padding: 0, flexShrink: 0 }}
             title={copiedPath ? t("sftpCopied") : t("sftpCopyPath")}
           >
-            {copiedPath ? <Check size={13} style={{ color: "#2dd4bf" }} /> : <Copy size={13} />}
+            {copiedPath ? <Check size={13} style={{ color: "hsl(var(--primary))" }} /> : <Copy size={13} />}
           </button>
         </div>
 
@@ -1080,7 +1080,7 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
             onChange={e => setSearchQuery(e.target.value)}
             placeholder={t("sftpSearchPlaceholder")}
             className="shadcn-input"
-            style={{ width: "100%", height: "32px", paddingLeft: "28px", paddingRight: searchQuery ? "26px" : "10px", fontSize: "11px", background: "#131e29", color: "#f8fafc", border: "1px solid #243342" }}
+            style={{ width: "100%", height: "32px", paddingLeft: "28px", paddingRight: searchQuery ? "26px" : "10px", fontSize: "11px", background: "hsl(var(--secondary))", color: "hsl(var(--foreground))", border: "1px solid hsl(var(--border))" }}
           />
           {searchQuery && (
             <button
@@ -1097,7 +1097,7 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
           <button
             onClick={() => { setMkdirMode(true); setMkdirName(""); }}
             className="shadcn-btn shadcn-btn-outline"
-            style={{ padding: "6px 11px", height: "32px", fontSize: "12px", display: "flex", alignItems: "center", gap: "5px", background: "#131e29", color: "#cbd5e1", border: "1px solid #243342" }}
+            style={{ padding: "6px 11px", height: "32px", fontSize: "12px", display: "flex", alignItems: "center", gap: "5px", background: "hsl(var(--secondary))", color: "hsl(var(--foreground))", border: "1px solid hsl(var(--border))" }}
           >
             <FolderPlus size={14} />
             <span>{t("sftpMkdir")}</span>
@@ -1107,7 +1107,7 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
           <button
             onClick={() => uploadRef.current?.click()}
             className="shadcn-btn shadcn-btn-primary"
-            style={{ padding: "6px 12px", height: "32px", fontSize: "12px", display: "flex", alignItems: "center", gap: "5px", background: "#0f766e", color: "#eafffb", border: "1px solid #14b8a6" }}
+            style={{ padding: "6px 12px", height: "32px", fontSize: "12px", display: "flex", alignItems: "center", gap: "5px", background: "hsl(var(--primary))", color: "hsl(var(--primary-foreground))", border: "1px solid hsl(var(--primary))" }}
           >
             <UploadCloud size={14} />
             <span>{t("sftpUpload")}</span>
@@ -1117,7 +1117,7 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
           <button
             onClick={() => loadFiles(path)}
             className="shadcn-btn shadcn-btn-outline"
-            style={{ padding: "6px 10px", height: "32px", fontSize: "12px", display: "flex", alignItems: "center", gap: "5px", background: "#131e29", color: "#cbd5e1", border: "1px solid #243342" }}
+            style={{ padding: "6px 10px", height: "32px", fontSize: "12px", display: "flex", alignItems: "center", gap: "5px", background: "hsl(var(--secondary))", color: "hsl(var(--foreground))", border: "1px solid hsl(var(--border))" }}
             title={t("sftpRefresh")}
           >
             <RefreshCw size={13} className={loading ? "is-spinning" : ""} />
@@ -1141,12 +1141,12 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
               padding: "6px 14px",
               borderRadius: "6px",
               marginTop: "6px",
-              background: "rgba(15, 118, 110, 0.18)",
+              background: "hsl(var(--accent))",
               backdropFilter: "blur(4px)",
-              border: "1px solid rgba(45, 212, 191, 0.45)",
-              boxShadow: "0 4px 16px rgba(0,0,0,0.3)",
+              border: "1px solid hsl(var(--primary) / 0.45)",
+              boxShadow: "0 4px 16px rgba(15, 23, 42, 0.14)",
               fontSize: "12px",
-              color: "#2dd4bf"
+              color: "hsl(var(--accent-foreground))"
             }}
           >
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
@@ -1213,28 +1213,29 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
                 maxWidth: "100%",
                 padding: "22px",
                 borderRadius: "10px",
-                background: "#131e29",
-                border: "1px solid rgba(45, 212, 191, 0.6)",
-                boxShadow: "0 24px 48px -12px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(45, 212, 191, 0.2)"
+                background: "hsl(var(--popover))",
+                border: "1px solid hsl(var(--primary) / 0.55)",
+                boxShadow: "0 24px 48px -12px rgba(15, 23, 42, 0.35)"
               }}
             >
-            <h3 style={{ margin: "0 0 10px", fontSize: "15px", color: "#f8fafc", display: "flex", alignItems: "center", gap: "8px" }}>
+            <h3 style={{ margin: "0 0 10px", fontSize: "15px", color: "hsl(var(--foreground))", display: "flex", alignItems: "center", gap: "8px" }}>
               <AlertCircle size={18} style={{ color: "#f59e0b" }} />
               {t("sftpConflictTitle")}
             </h3>
-            <p style={{ margin: "0 0 12px", fontSize: "12px", color: "#94a3b8" }}>
+            <p style={{ margin: "0 0 12px", fontSize: "12px", color: "hsl(var(--muted-foreground))" }}>
               {t("sftpConflictDesc")}
             </p>
             <div style={{
               maxHeight: "120px",
               overflowY: "auto",
-              background: "#0b1219",
+              background: "hsl(var(--secondary))",
+              border: "1px solid hsl(var(--border))",
               padding: "8px 12px",
               borderRadius: "6px",
               marginBottom: "16px",
               fontSize: "12px",
               fontFamily: "monospace",
-              color: "#f8fafc"
+              color: "hsl(var(--foreground))"
             }}>
               {conflictFiles.existing.map((f, i) => (
                 <div key={i} style={{ padding: "2px 0" }}>• {f}</div>
@@ -1347,18 +1348,18 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
             position: "absolute",
             inset: 0,
             zIndex: 30,
-            background: "rgba(15, 23, 42, 0.8)",
+            background: "hsl(var(--popover) / 0.92)",
             backdropFilter: "blur(4px)",
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
             justifyContent: "center",
             gap: "14px",
-            color: "#e8fffb",
-            border: "2px dashed #2dd4bf",
+            color: "hsl(var(--foreground))",
+            border: "2px dashed hsl(var(--primary))",
             borderRadius: "8px",
           }}>
-            <UploadCloud size={48} style={{ color: "#2dd4bf" }} />
+            <UploadCloud size={48} style={{ color: "hsl(var(--primary))" }} />
             <div style={{ fontSize: "16px", fontWeight: 700 }}>{t("sftpDropZone")}</div>
             <div style={{ fontSize: "12px", opacity: 0.8 }}>{path}</div>
           </div>
@@ -1381,7 +1382,7 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
                 <th style={{ padding: "10px 14px", width: "40px", textAlign: "center" }}>
                   <button
                     onClick={handleSelectAll}
-                    style={{ background: "none", border: "none", cursor: "pointer", color: selectedNames.size > 0 ? "#2dd4bf" : "#64748b", padding: 0 }}
+                    style={{ background: "none", border: "none", cursor: "pointer", color: selectedNames.size > 0 ? "hsl(var(--primary))" : "hsl(var(--muted-foreground))", padding: 0 }}
                     title={t("sftpSelectAll")}
                   >
                     {selectedNames.size === filteredFiles.length && filteredFiles.length > 0 ? <CheckSquare size={14} /> : <Square size={14} />}
@@ -1407,7 +1408,7 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
                     style={{
                       borderBottom: "1px solid hsl(var(--border))",
                       cursor: "pointer",
-                      backgroundColor: isChecked ? "rgba(45, 212, 191, 0.12)" : isSelected ? "hsl(var(--accent))" : "transparent",
+                      backgroundColor: isChecked ? "hsl(var(--primary) / 0.14)" : isSelected ? "hsl(var(--accent))" : "transparent",
                       transition: "background-color 0.12s ease"
                     }}
                     onMouseEnter={e => { if (!isSelected && !isChecked) e.currentTarget.style.backgroundColor = "hsl(var(--accent) / 0.35)"; }}
@@ -1416,7 +1417,7 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
                     <td style={{ padding: "9px 14px", textAlign: "center" }} onClick={e => e.stopPropagation()}>
                       <button
                         onClick={(e) => handleToggleSelect(file.name, e)}
-                        style={{ background: "none", border: "none", cursor: "pointer", color: isChecked ? "#2dd4bf" : "#64748b", padding: 0 }}
+                        style={{ background: "none", border: "none", cursor: "pointer", color: isChecked ? "hsl(var(--primary))" : "hsl(var(--muted-foreground))", padding: 0 }}
                       >
                         {isChecked ? <CheckSquare size={14} /> : <Square size={14} />}
                       </button>
@@ -1531,9 +1532,9 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
               maxWidth: "calc(100% - 32px)",
               zIndex: 50,
               borderRadius: "8px",
-              background: "#101923",
-              border: "1px solid #243342",
-              boxShadow: "0 12px 32px -4px rgba(0,0,0,0.7), 0 0 0 1px rgba(255,255,255,0.06)",
+              background: "hsl(var(--popover))",
+              border: "1px solid hsl(var(--border))",
+              boxShadow: "0 12px 32px -4px rgba(15, 23, 42, 0.25)",
               display: "flex",
               flexDirection: "column",
               overflow: "hidden"
@@ -1622,7 +1623,7 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
                   <div style={{
                     width: "100%",
                     height: "4px",
-                    background: "rgba(255,255,255,0.08)",
+                    background: "hsl(var(--secondary))",
                     borderRadius: "2px",
                     overflow: "hidden",
                     marginBottom: "4px"
@@ -1630,16 +1631,16 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
                     <div style={{
                       height: "100%",
                       width: `${item.percent}%`,
-                      background: item.status === "error" ? "#f87171" : item.status === "aborted" ? "#64748b" : "#2dd4bf",
+                      background: item.status === "error" ? "#f87171" : item.status === "aborted" ? "#64748b" : "hsl(var(--primary))",
                       transition: "width 0.2s ease"
                     }} />
                   </div>
 
                   {/* Subtext info */}
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "10px", color: "#64748b" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "10px", color: "hsl(var(--muted-foreground))" }}>
                     <span>
                       {(item.status === "uploading" || item.status === "downloading") && `${item.direction === "download" ? "↓" : "↑"} ${item.percent}% ${item.speed ? `· ${item.speed}` : ""}`}
-                      {item.status === "done" && <span style={{ color: "#2dd4bf" }}>{item.direction === "download" ? "↓ " : "↑ "}{t("sftpTransferCompleted")}</span>}
+                      {item.status === "done" && <span style={{ color: "hsl(var(--primary))" }}>{item.direction === "download" ? "↓ " : "↑ "}{t("sftpTransferCompleted")}</span>}
                       {item.status === "error" && <span style={{ color: "#f87171" }}>{item.error || t("sftpTransferFailed")}</span>}
                       {item.status === "aborted" && t("sftpTransferAborted")}
                     </span>
@@ -1676,7 +1677,7 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96, y: 6 }}
               transition={{ duration: 0.16 }}
-              style={{ width: "380px", padding: "22px", background: "#0d1520", border: "1px solid #1e2d3d" }}
+              style={{ width: "380px", padding: "22px", background: "hsl(var(--popover))", border: "1px solid hsl(var(--border))" }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "10px" }}>
                 <div style={{
@@ -1686,11 +1687,11 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
                 }}>
                   <Trash2 size={16} />
                 </div>
-                <h3 style={{ margin: 0, fontSize: "15px", fontWeight: 600, color: "#f1f5f9" }}>
+                <h3 style={{ margin: 0, fontSize: "15px", fontWeight: 600, color: "hsl(var(--foreground))" }}>
                   {t("sftpBatchDelete")}
                 </h3>
               </div>
-              <p style={{ margin: "0 0 18px 0", fontSize: "13px", color: "#94a3b8", lineHeight: 1.5 }}>
+              <p style={{ margin: "0 0 18px 0", fontSize: "13px", color: "hsl(var(--muted-foreground))", lineHeight: 1.5 }}>
                 {t("sftpConfirmBatchDelete").replace("{count}", String(batchDeleteConfirmCount))}
               </p>
               <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>

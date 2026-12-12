@@ -77,7 +77,7 @@
 
 /* Daylight Light Theme */
 [data-theme="daylight"] {
-  --background: 214 32% 96%;
+  --background: 210 40% 98%;
   --foreground: 222 47% 11%;
   --card: 0 0% 100%;
   --card-foreground: 222 47% 11%;
@@ -85,14 +85,16 @@
   --popover-foreground: 222 47% 11%;
   --primary: 173 80% 34%;
   --primary-foreground: 0 0% 100%;
-  --secondary: 214 28% 92%;
+  --secondary: 210 30% 96%;
   --secondary-foreground: 222 47% 15%;
-  --muted: 214 28% 92%;
+  --muted: 210 30% 96%;
   --muted-foreground: 215 16% 42%;
-  --accent: 173 45% 90%;
-  --accent-foreground: 173 80% 26%;
-  --border: 214 22% 84%;
-  --input: 214 22% 84%;
+  --accent: 173 55% 93%;
+  --accent-foreground: 173 80% 25%;
+  --destructive: 0 84.2% 60.2%;
+  --destructive-foreground: 0 0% 98%;
+  --border: 214 24% 89%;
+  --input: 214 24% 89%;
   --ring: 173 80% 34%;
 }
 
@@ -283,29 +285,36 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .theme-swatch-btn {
-  width: 16px;
-  height: 16px;
+  width: 17px;
+  height: 17px;
   border-radius: 999px;
-  border: 2px solid transparent;
+  border: 1px solid hsl(var(--foreground) / 0.18);
+  background-origin: border-box;
+  background-clip: padding-box;
+  background-repeat: no-repeat;
   padding: 0;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: transform 0.15s ease, border-color 0.15s ease;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
 }
 
 .theme-swatch-btn:hover {
-  transform: scale(1.15);
+  transform: scale(1.14);
+  border-color: hsl(var(--foreground) / 0.35);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.2);
 }
 
 .theme-swatch-btn.is-active {
-  border-color: hsl(var(--foreground));
-  transform: scale(1.12);
+  border-color: hsl(var(--primary));
+  box-shadow: 0 0 0 2px hsl(var(--card)), 0 0 0 3.5px hsl(var(--primary));
+  transform: scale(1.08);
 }
 
 * {
@@ -2752,7 +2761,7 @@ table th,
 .mcp-setup-entry span, .desktop-settings-entry span { display: flex; min-width: 0; flex: 1; flex-direction: column; }
 .mcp-setup-entry strong, .desktop-settings-entry strong { color: inherit; font-size: 12px; font-weight: 650; }
 .mcp-setup-entry small, .desktop-settings-entry small { overflow: hidden; color: #627788; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
-.mcp-setup-entry kbd { padding: 2px 5px; color: #5eead4; border: 1px solid rgba(94,234,212,.24); border-radius: 5px; background: rgba(94,234,212,.06); font: 9px/1.4 ui-monospace, monospace; }
+.mcp-setup-entry kbd { padding: 2px 5px; color: hsl(var(--primary)); border: 1px solid hsl(var(--primary) / 0.28); border-radius: 5px; background: hsl(var(--primary) / 0.08); font: 9px/1.4 ui-monospace, monospace; }
 .mcp-setup-entry.is-collapsed, .desktop-settings-entry.is-collapsed { padding: 3px 12px; }
 .mcp-setup-entry.is-collapsed > button, .desktop-settings-entry.is-collapsed > button { width: 44px; min-height: 42px; padding: 0; justify-content: center; }
 
@@ -2820,7 +2829,7 @@ table th,
   transition: transform .16s ease, border-color .16s ease, background .16s ease;
 }
 .session-card:hover { transform: translateX(2px); color: #f8fafc; border-color: rgba(148,163,184,.35); background: rgba(255,255,255,.06); }
-.session-card.is-selected { color: #f4fffd; border-color: rgba(94,234,212,.4); background: rgba(45,212,191,.09); box-shadow: inset 2px 0 0 #2dd4bf; }
+.session-card.is-selected { color: #f4fffd; border-color: hsl(var(--primary) / 0.45); background: hsl(var(--primary) / 0.09); box-shadow: inset 2px 0 0 hsl(var(--primary)); }
 .session-card-head { display: flex; align-items: center; gap: 9px; }
 .session-card-icon { display: grid; width: 29px; height: 29px; flex: 0 0 auto; color: #94a3b8; border-radius: 8px; place-items: center; background: rgba(255,255,255,.06); }
 .session-card.is-selected .session-card-icon { color: #5eead4; background: rgba(94,234,212,.15); }
@@ -3369,10 +3378,7 @@ table th,
   color: #0f172a !important;
 }
 
-[data-theme="daylight"] .sftp-toolbar button,
-[data-theme="daylight"] .sftp-toolbar input {
-  color: #0f172a;
-}
+/* SFTP toolbar controls follow theme CSS variables directly */
 
 [data-theme="daylight"] .sftp-table thead th {
   background: #f8fafc !important;
@@ -3438,19 +3444,7 @@ table th,
   color: #0f172a !important;
 }
 
-[data-theme="daylight"] .sftp-toolbar input,
-[data-theme="daylight"] .sftp-toolbar .shadcn-input,
-[data-theme="daylight"] .sftp-toolbar button:not(.shadcn-btn-primary),
-[data-theme="daylight"] .sftp-toolbar .shadcn-btn-outline,
-[data-theme="daylight"] .sftp-toolbar .shadcn-btn-ghost {
-  background: #f1f5f9 !important;
-  border-color: #cbd5e1 !important;
-  color: #0f172a !important;
-}
-
-[data-theme="daylight"] .sftp-toolbar button:not(.shadcn-btn-primary):hover {
-  background: #e2e8f0 !important;
-}
+/* Nested SFTP path dropdown keeps its own surface/button styling in light mode */
 
 [data-theme="daylight"] .sftp-table tbody td,
 [data-theme="daylight"] .sftp-table tbody td span {
@@ -3495,21 +3489,23 @@ table th,
 [data-theme="daylight"] .mcp-setup-grid,
 [data-theme="daylight"] .mcp-setup-grid > div,
 [data-theme="daylight"] .mcp-setup-grid > section,
-[data-theme="daylight"] .mcp-setup-steps li,
 [data-theme="daylight"] .mcp-config-note {
   background: #ffffff !important;
   color: #0f172a !important;
   border-color: #cbd5e1 !important;
 }
 
-[data-theme="daylight"] .mcp-setup-steps li,
 [data-theme="daylight"] .mcp-config-note {
   background: #f8fafc !important;
 }
 
-[data-theme="daylight"] .mcp-config-code,
-[data-theme="daylight"] .mcp-config-code code {
+[data-theme="daylight"] .mcp-config-code {
   background: #f8fafc !important;
+  color: #0f172a !important;
+}
+
+[data-theme="daylight"] .mcp-config-code code {
+  background: transparent !important;
   color: #0f172a !important;
 }
 
@@ -3521,12 +3517,7 @@ table th,
 
 
 /* Daylight Light Theme — Final Catch-All for SFTP Path Bar & Connect AI Sub-Panels */
-[data-theme="daylight"] .sftp-toolbar > div,
-[data-theme="daylight"] .sftp-toolbar > form {
-  background: #f1f5f9 !important;
-  border-color: #cbd5e1 !important;
-  color: #0f172a !important;
-}
+/* SFTP toolbar path wrapper uses CSS variables */
 
 [data-theme="daylight"] .mcp-setup-dialog,
 [data-theme="daylight"] .mcp-setup-grid,
@@ -3559,12 +3550,7 @@ table th,
   color: #ffffff !important;
 }
 
-[data-theme="daylight"] .sftp-toolbar div,
-[data-theme="daylight"] .sftp-toolbar form {
-  background: #f1f5f9 !important;
-  border-color: #cbd5e1 !important;
-  color: #0f172a !important;
-}
+/* SFTP toolbar path bar uses CSS variables cleanly across themes without breaking nested dropdowns */
 
 [data-theme="daylight"] .mcp-setup-clients,
 [data-theme="daylight"] .mcp-setup-clients * {
@@ -3576,22 +3562,22 @@ table th,
 
 /* Warm Paper Light Theme Variables */
 [data-theme="paper"] {
-  --background: 38 35% 95%;
+  --background: 40 33% 97%;
   --foreground: 24 10% 15%;
-  --card: 40 50% 99%;
+  --card: 0 0% 100%;
   --card-foreground: 24 10% 15%;
-  --popover: 40 50% 99%;
+  --popover: 0 0% 100%;
   --popover-foreground: 24 10% 15%;
   --primary: 32 90% 37%;
   --primary-foreground: 40 50% 99%;
-  --secondary: 36 25% 90%;
+  --secondary: 38 28% 94%;
   --secondary-foreground: 24 10% 18%;
-  --muted: 36 25% 90%;
+  --muted: 38 28% 94%;
   --muted-foreground: 25 8% 42%;
-  --accent: 36 55% 88%;
-  --accent-foreground: 32 90% 30%;
-  --border: 34 20% 82%;
-  --input: 34 20% 82%;
+  --accent: 36 65% 92%;
+  --accent-foreground: 32 90% 28%;
+  --border: 36 20% 87%;
+  --input: 36 20% 87%;
   --ring: 32 90% 37%;
 }
 
@@ -3651,7 +3637,7 @@ table th,
 }
 
 [data-theme-group="light"] .session-card {
-  background: hsl(var(--secondary) / 0.55);
+  background: hsl(var(--card));
   border-color: hsl(var(--border));
   color: hsl(var(--foreground));
 }
@@ -3659,6 +3645,7 @@ table th,
 [data-theme-group="light"] .session-card.is-selected {
   background: hsl(var(--accent));
   border-color: hsl(var(--primary));
+  box-shadow: inset 3px 0 0 hsl(var(--primary));
 }
 
 [data-theme-group="light"] .session-card-title strong,
@@ -3679,17 +3666,89 @@ table th,
   color: hsl(var(--foreground)) !important;
 }
 
-[data-theme-group="light"] .sftp-toolbar div,
-[data-theme-group="light"] .sftp-toolbar form,
-[data-theme-group="light"] .sftp-toolbar input,
-[data-theme-group="light"] .sftp-toolbar button:not(.shadcn-btn-primary),
 [data-theme-group="light"] .monitor-sysrow,
 [data-theme-group="light"] .mcp-config-code,
-[data-theme-group="light"] .mcp-config-code code,
-[data-theme-group="light"] .mcp-setup-steps li,
 [data-theme-group="light"] .mcp-config-note,
 [data-theme-group="light"] .mcp-setup-clients,
-[data-theme-group="light"] .mcp-setup-clients *,
+[data-theme-group="light"] .mcp-setup-clients * {
+  background: hsl(var(--background)) !important;
+  border-color: hsl(var(--border)) !important;
+  color: hsl(var(--foreground)) !important;
+}
+
+[data-theme-group="light"] .mcp-config-code code {
+  background: transparent !important;
+  color: hsl(var(--foreground)) !important;
+}
+
+[data-theme-group="light"] .mcp-setup-dialog > header {
+  background: hsl(var(--card)) !important;
+  border-bottom-color: hsl(var(--border)) !important;
+  color: hsl(var(--foreground)) !important;
+}
+
+[data-theme-group="light"] .mcp-setup-heading > span {
+  background: hsl(var(--accent)) !important;
+  border-color: hsl(var(--primary) / 0.35) !important;
+  color: hsl(var(--primary)) !important;
+}
+
+[data-theme-group="light"] .mcp-setup-heading p {
+  color: hsl(var(--primary)) !important;
+}
+
+[data-theme-group="light"] .mcp-setup-close {
+  background: hsl(var(--card)) !important;
+  border-color: hsl(var(--border)) !important;
+  color: hsl(var(--muted-foreground)) !important;
+}
+
+[data-theme-group="light"] .mcp-setup-close:hover {
+  background: hsl(var(--secondary)) !important;
+  color: hsl(var(--foreground)) !important;
+}
+
+[data-theme-group="light"] .mcp-setup-steps li:not(:last-child)::after {
+  background: hsl(var(--border)) !important;
+}
+
+[data-theme-group="light"] .mcp-setup-steps i {
+  background: hsl(var(--accent)) !important;
+  border-color: hsl(var(--primary) / 0.4) !important;
+  color: hsl(var(--primary)) !important;
+}
+
+[data-theme-group="light"] .mcp-setup-steps strong {
+  color: hsl(var(--foreground)) !important;
+}
+
+[data-theme-group="light"] .mcp-setup-steps small,
+[data-theme-group="light"] .mcp-config-context small,
+[data-theme-group="light"] .mcp-config-note span,
+[data-theme-group="light"] .mcp-setup-docs {
+  color: hsl(var(--muted-foreground)) !important;
+}
+
+[data-theme-group="light"] .mcp-config-context strong,
+[data-theme-group="light"] .mcp-config-note strong {
+  color: hsl(var(--foreground)) !important;
+}
+
+[data-theme-group="light"] .mcp-config-context button {
+  background: hsl(var(--primary)) !important;
+  border-color: hsl(var(--primary)) !important;
+  color: hsl(var(--primary-foreground)) !important;
+}
+
+[data-theme-group="light"] .mcp-setup-backdrop,
+[data-theme-group="light"] .modal-backdrop {
+  background: rgba(15, 23, 42, 0.38) !important;
+}
+
+[data-theme-group="light"] .command-rail::after {
+  display: none !important;
+}
+
 [data-theme-group="light"] .cmd-palette-trigger,
 [data-theme-group="light"] .rail-language,
 [data-theme-group="light"] .rail-collapse,
@@ -3697,11 +3756,78 @@ table th,
 [data-theme-group="light"] .context-action,
 [data-theme-group="light"] .terminal-tab-pill,
 [data-theme-group="light"] .terminal-tab-new,
-[data-theme-group="light"] .terminal-actions-right button,
+[data-theme-group="light"] .terminal-actions-right > button,
+[data-theme-group="light"] .terminal-actions-right > div > button,
+[data-theme-group="light"] .terminal-btn-group > button,
+[data-theme-group="light"] .terminal-badge-group,
+[data-theme-group="light"] .terminal-cmd-chip,
+[data-theme-group="light"] .terminal-cmd-send,
 [data-theme-group="light"] .port-preset-chip {
-  background: hsl(var(--secondary)) !important;
+  background: hsl(var(--card)) !important;
   border-color: hsl(var(--border)) !important;
   color: hsl(var(--foreground)) !important;
+}
+
+[data-theme-group="light"] .cmd-palette-trigger:hover,
+[data-theme-group="light"] .rail-language:hover,
+[data-theme-group="light"] .rail-collapse:hover,
+[data-theme-group="light"] .rail-add-button:hover,
+[data-theme-group="light"] .context-action:hover,
+[data-theme-group="light"] .terminal-tab-pill:hover,
+[data-theme-group="light"] .terminal-tab-new:hover,
+[data-theme-group="light"] .terminal-actions-right > button:hover,
+[data-theme-group="light"] .terminal-actions-right > div > button:hover,
+[data-theme-group="light"] .terminal-btn-group > button:hover,
+[data-theme-group="light"] .port-preset-chip:hover {
+  background: hsl(var(--secondary)) !important;
+  border-color: hsl(var(--primary) / 0.45) !important;
+}
+
+[data-theme-group="light"] .terminal-actions-right > button.is-active,
+[data-theme-group="light"] .terminal-actions-right > div > button.is-active,
+[data-theme-group="light"] .terminal-actions-right > button.is-maximized {
+  background: hsl(var(--accent)) !important;
+  border-color: hsl(var(--primary) / 0.55) !important;
+  color: hsl(var(--accent-foreground)) !important;
+}
+
+[data-theme-group="light"] .terminal-size-badge {
+  color: hsl(var(--muted-foreground)) !important;
+}
+
+[data-theme-group="light"] .terminal-heartbeat-badge {
+  background: hsl(var(--accent)) !important;
+  color: hsl(var(--accent-foreground)) !important;
+}
+
+[data-theme-group="light"] .terminal-btn-group {
+  background: hsl(var(--secondary)) !important;
+  border-color: hsl(var(--border)) !important;
+}
+
+[data-theme-group="light"] .terminal-cmd-chip:hover {
+  background: hsl(var(--accent)) !important;
+  border-color: hsl(var(--primary) / 0.5) !important;
+  color: hsl(var(--accent-foreground)) !important;
+}
+
+[data-theme-group="light"] .terminal-cmd-input {
+  background: hsl(var(--background)) !important;
+  border-color: hsl(var(--border)) !important;
+  color: hsl(var(--foreground)) !important;
+}
+
+[data-theme-group="light"] .terminal-toast {
+  background: hsl(var(--popover)) !important;
+  border-color: hsl(var(--primary) / 0.45) !important;
+  color: hsl(var(--accent-foreground)) !important;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14) !important;
+}
+
+[data-theme-group="light"] .terminal-options-popover,
+[data-theme-group="light"] .terminal-highlight-popover,
+[data-theme-group="light"] .terminal-search-bar {
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.14) !important;
 }
 
 [data-theme-group="light"] .terminal-tab-pill.is-active,
@@ -3784,10 +3910,10 @@ table th,
 }
 
 [data-theme-group="light"] .desktop-mcp-toggle {
-  background: hsl(var(--secondary) / 0.65) !important;
+  background: hsl(var(--card)) !important;
   border-color: hsl(var(--border)) !important;
   color: hsl(var(--foreground)) !important;
-  box-shadow: none !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
 }
 
 [data-theme-group="light"] .desktop-mcp-toggle:hover:not(:disabled) {
@@ -3827,8 +3953,9 @@ table th,
 
 /* 4. Sidebar Navigation Container, Kbd Badges & Session Card Badges */
 [data-theme-group="light"] .rail-navigation {
-  background: hsl(var(--secondary) / 0.45) !important;
-  border-color: hsl(var(--border)) !important;
+  background: transparent !important;
+  border-color: transparent !important;
+  padding: 2px 0 !important;
 }
 
 [data-theme-group="light"] .cmd-palette-trigger kbd,
@@ -3846,13 +3973,16 @@ table th,
 
 [data-theme-group="light"] .mcp-setup-entry button,
 [data-theme-group="light"] .desktop-settings-entry button {
-  background: transparent !important;
+  background: hsl(var(--card)) !important;
+  border: 1px solid hsl(var(--border)) !important;
+  border-radius: 9px !important;
   color: hsl(var(--foreground)) !important;
 }
 
 [data-theme-group="light"] .mcp-setup-entry button:hover,
 [data-theme-group="light"] .desktop-settings-entry button:hover {
-  background: hsl(var(--secondary) / 0.7) !important;
+  background: hsl(var(--secondary)) !important;
+  border-color: hsl(var(--primary) / 0.45) !important;
 }
 
 
@@ -4475,4 +4605,545 @@ table th,
   font-size: 9px;
   color: hsl(var(--primary));
   font-weight: 700;
+}
+
+/* ==========================================================================
+   Tactile Industrial Workstation UI: Monitor Bezel & Hardware Console Rail
+   ========================================================================== */
+
+/* 1. Monitor Housing & Display Bezel (Right Workspace) */
+.monitor-chassis {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  padding: 10px 12px 10px 10px;
+  background: radial-gradient(circle at 50% 0%, hsl(var(--primary) / 0.05), transparent 60%), #05090f;
+}
+
+.monitor-bezel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: linear-gradient(180deg, #1b2430 0%, #121923 18%, #0d131b 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.5),
+    0 20px 44px rgba(0, 0, 0, 0.55),
+    0 3px 10px rgba(0, 0, 0, 0.35);
+}
+
+.monitor-bezel .session-context-bar {
+  position: relative;
+  min-height: 46px;
+  height: 46px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0.0) 100%) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06) !important;
+}
+
+.monitor-bezel-sensor {
+  position: absolute;
+  left: 50%;
+  top: 7px;
+  transform: translateX(-50%);
+  width: 46px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.8);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.monitor-bezel-sensor span {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #38bdf8, #0f172a 75%);
+  opacity: 0.7;
+}
+
+@media (max-width: 1180px) {
+  .monitor-bezel-sensor {
+    display: none;
+  }
+}
+
+.monitor-bezel-readout {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.monitor-screen-well {
+  flex: 1;
+  min-height: 0;
+  margin: 0 9px;
+  border-radius: 9px;
+  overflow: hidden;
+  display: flex;
+  position: relative;
+  border: 1px solid rgba(0, 0, 0, 0.78);
+  background: hsl(var(--background));
+  box-shadow:
+    inset 0 2px 10px rgba(0, 0, 0, 0.55),
+    0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.monitor-chin {
+  height: 22px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  user-select: none;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.025) 0%, rgba(0, 0, 0, 0.16) 100%);
+}
+
+.monitor-chin-vents {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.monitor-chin-vents i {
+  display: block;
+  width: 14px;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.8), 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.monitor-chin-brand {
+  font: 700 8.5px/1 Bahnschrift, "Segoe UI Variable Display", monospace;
+  letter-spacing: 0.24em;
+  color: rgba(203, 213, 225, 0.45);
+  text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.65);
+}
+
+.monitor-chin-leds {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.monitor-chin-leds em {
+  font: 700 8px/1 ui-monospace, monospace;
+  letter-spacing: 0.12em;
+  color: rgba(148, 163, 184, 0.65);
+}
+
+.monitor-chin-led {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #f59e0b;
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.45), 0 0 6px rgba(245, 158, 11, 0.35);
+}
+
+.monitor-chin-led.is-on {
+  background: #22c55e;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.55), 0 0 8px rgba(34, 197, 94, 0.7);
+}
+
+/* Tactile Welcome Card inside screen well */
+.terminal-welcome-screen {
+  border-radius: 14px !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 18px 40px rgba(0, 0, 0, 0.28) !important;
+}
+
+.terminal-welcome-screen .shadcn-btn-primary {
+  border-radius: 9px !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 3px 8px hsl(var(--primary) / 0.32),
+    0 1px 2px rgba(0, 0, 0, 0.28) !important;
+  transition: transform 0.12s ease, box-shadow 0.12s ease, filter 0.12s ease;
+}
+
+.terminal-welcome-screen .shadcn-btn-primary:active {
+  transform: translateY(1px);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.28) !important;
+}
+
+/* 2. Tactile Control Console Sidebar (Left Menu) */
+.command-rail {
+  box-shadow:
+    inset -1px 0 0 rgba(255, 255, 255, 0.06),
+    4px 0 22px rgba(0, 0, 0, 0.28);
+}
+
+.command-rail-brand {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.03) 0%, transparent 100%);
+}
+
+.rail-language,
+.rail-collapse,
+.rail-add-button,
+.context-action,
+.cmd-palette-trigger,
+.mcp-setup-entry > button,
+.desktop-settings-entry > button {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 1px 3px rgba(0, 0, 0, 0.28) !important;
+  transition: transform 0.12s ease, box-shadow 0.15s ease, border-color 0.15s ease, background-color 0.15s ease !important;
+}
+
+.rail-language:active,
+.rail-collapse:active,
+.rail-add-button:active,
+.context-action:active,
+.cmd-palette-trigger:active,
+.mcp-setup-entry > button:active,
+.desktop-settings-entry > button:active {
+  transform: translateY(1px);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.4) !important;
+}
+
+/* Recessed Channel Switcher Bank */
+.rail-navigation {
+  margin: 8px 12px 2px !important;
+  padding: 5px !important;
+  border-radius: 11px !important;
+  border: 1px solid rgba(255, 255, 255, 0.06) !important;
+  background: rgba(0, 0, 0, 0.28) !important;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(255, 255, 255, 0.05) !important;
+}
+
+.rail-nav-item {
+  border-radius: 7px !important;
+}
+
+.rail-nav-item.is-active {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 3px 0 0 hsl(var(--primary)),
+    0 2px 6px rgba(0, 0, 0, 0.35) !important;
+}
+
+/* Tactile Server Rack Blades */
+.session-card {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 2px 5px rgba(0, 0, 0, 0.24);
+}
+
+.session-card.is-selected {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 3px 0 0 hsl(var(--primary)),
+    0 4px 12px rgba(0, 0, 0, 0.28) !important;
+}
+
+/* 3. Light-Group Hardware Aluminum / Warm Braun Styling */
+[data-theme-group="light"] .monitor-chassis {
+  background: linear-gradient(180deg, #e7ecf2 0%, #dfe5ee 100%) !important;
+}
+
+[data-theme="paper"] .monitor-chassis {
+  background: linear-gradient(180deg, #ede7dc 0%, #e5ded1 100%) !important;
+}
+
+[data-theme-group="light"] .monitor-bezel {
+  border: 1px solid hsl(var(--border)) !important;
+  background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 22%, #e8edf3 100%) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.06),
+    0 16px 36px rgba(15, 23, 42, 0.10),
+    0 2px 6px rgba(15, 23, 42, 0.05) !important;
+}
+
+[data-theme="paper"] .monitor-bezel {
+  background: linear-gradient(180deg, #ffffff 0%, #f6f1e9 22%, #eee6da 100%) !important;
+}
+
+[data-theme-group="light"] .monitor-bezel .session-context-bar {
+  background: transparent !important;
+  border-bottom: 1px solid hsl(var(--border) / 0.85) !important;
+}
+
+[data-theme-group="light"] .monitor-bezel-sensor {
+  background: linear-gradient(180deg, #d7dee8 0%, #e7ecf3 100%);
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.18), 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+[data-theme="paper"] .monitor-bezel-sensor {
+  background: linear-gradient(180deg, #ddd4c6 0%, #ece5da 100%);
+}
+
+[data-theme-group="light"] .monitor-bezel-readout {
+  background: hsl(var(--card)) !important;
+  border: 1px solid hsl(var(--border)) !important;
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.05), 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+[data-theme-group="light"] .monitor-screen-well {
+  border: 1px solid hsl(var(--border)) !important;
+  box-shadow:
+    inset 0 2px 6px rgba(15, 23, 42, 0.07),
+    0 1px 0 rgba(255, 255, 255, 0.95) !important;
+}
+
+[data-theme-group="light"] .monitor-chin {
+  border-top: 1px solid hsl(var(--border) / 0.75);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.35) 0%, rgba(15, 23, 42, 0.03) 100%);
+}
+
+[data-theme-group="light"] .monitor-chin-vents i {
+  background: rgba(15, 23, 42, 0.16);
+  box-shadow: inset 0 1px 1px rgba(15, 23, 42, 0.22), 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+[data-theme-group="light"] .monitor-chin-brand {
+  color: hsl(var(--muted-foreground) / 0.72);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+[data-theme-group="light"] .monitor-chin-leds em {
+  color: hsl(var(--muted-foreground));
+}
+
+[data-theme-group="light"] .command-rail {
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%) !important;
+  box-shadow:
+    inset -1px 0 0 hsl(var(--border)),
+    4px 0 18px rgba(15, 23, 42, 0.04) !important;
+}
+
+[data-theme="paper"] .command-rail {
+  background: linear-gradient(180deg, #ffffff 0%, #faf7f1 100%) !important;
+}
+
+[data-theme-group="light"] .rail-language,
+[data-theme-group="light"] .rail-collapse,
+[data-theme-group="light"] .rail-add-button,
+[data-theme-group="light"] .context-action,
+[data-theme-group="light"] .cmd-palette-trigger,
+[data-theme-group="light"] .mcp-setup-entry > button,
+[data-theme-group="light"] .desktop-settings-entry > button {
+  background: linear-gradient(180deg, #ffffff 0%, hsl(var(--background)) 100%) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 1px 2px rgba(15, 23, 42, 0.06) !important;
+}
+
+[data-theme-group="light"] .rail-language:active,
+[data-theme-group="light"] .rail-collapse:active,
+[data-theme-group="light"] .rail-add-button:active,
+[data-theme-group="light"] .context-action:active,
+[data-theme-group="light"] .cmd-palette-trigger:active,
+[data-theme-group="light"] .mcp-setup-entry > button:active,
+[data-theme-group="light"] .desktop-settings-entry > button:active {
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.14) !important;
+}
+
+[data-theme-group="light"] .rail-navigation {
+  border: 1px solid hsl(var(--border)) !important;
+  background: hsl(var(--background)) !important;
+  box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.07), 0 1px 0 rgba(255, 255, 255, 0.9) !important;
+}
+
+[data-theme-group="light"] .rail-nav-item.is-active {
+  background: hsl(var(--card)) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 3px 0 0 hsl(var(--primary)),
+    0 1px 4px rgba(15, 23, 42, 0.08) !important;
+}
+
+[data-theme-group="light"] .session-card {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 1px 3px rgba(15, 23, 42, 0.05);
+}
+
+[data-theme-group="light"] .session-card.is-selected {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 3px 0 0 hsl(var(--primary)),
+    0 2px 8px hsl(var(--primary) / 0.12) !important;
+}
+
+[data-theme-group="light"] .terminal-welcome-screen {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 12px 28px rgba(15, 23, 42, 0.07) !important;
+}
+
+/* 4. Unify SFTP & Monitor surfaces inside Light-Group & Hardware Screen Well */
+[data-theme-group="light"] .sftp-toolbar {
+  background: hsl(var(--card)) !important;
+  border-color: hsl(var(--border)) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 2px 6px rgba(15, 23, 42, 0.04) !important;
+}
+
+[data-theme-group="light"] .sftp-toolbar > div:nth-child(2) {
+  background: transparent !important;
+  border: none !important;
+  padding: 0 !important;
+  gap: 6px !important;
+}
+
+[data-theme-group="light"] .sftp-toolbar > div:nth-child(2) > div:first-child,
+[data-theme-group="light"] .sftp-toolbar > div:nth-child(2) input {
+  background: hsl(var(--background)) !important;
+  border: 1px solid hsl(var(--border)) !important;
+  color: hsl(var(--foreground)) !important;
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.05);
+}
+
+[data-theme-group="light"] .sftp-toolbar > div:nth-child(2) span {
+  color: hsl(var(--foreground));
+}
+
+[data-theme-group="light"] .sftp-toolbar > div:nth-child(2) > button,
+[data-theme-group="light"] .sftp-toolbar > button.shadcn-btn-outline,
+[data-theme-group="light"] .sftp-toolbar > div:last-child button:not(.shadcn-btn-primary) {
+  background: linear-gradient(180deg, #ffffff 0%, hsl(var(--background)) 100%) !important;
+  border: 1px solid hsl(var(--border)) !important;
+  color: hsl(var(--foreground)) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 1px 2px rgba(15, 23, 42, 0.05) !important;
+}
+
+[data-theme-group="light"] .sftp-toolbar > div:nth-child(2) > button:hover,
+[data-theme-group="light"] .sftp-toolbar > button.shadcn-btn-outline:hover,
+[data-theme-group="light"] .sftp-toolbar > div:last-child button:not(.shadcn-btn-primary):hover {
+  background: hsl(var(--secondary)) !important;
+  border-color: hsl(var(--primary) / 0.45) !important;
+}
+
+[data-theme-group="light"] .sftp-table-card {
+  background: hsl(var(--card)) !important;
+  border-color: hsl(var(--border)) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 2px 8px rgba(15, 23, 42, 0.04) !important;
+}
+
+[data-theme-group="light"] .sftp-table thead,
+[data-theme-group="light"] .sftp-table th {
+  background: hsl(var(--background)) !important;
+  border-bottom: 1px solid hsl(var(--border)) !important;
+  color: hsl(var(--muted-foreground)) !important;
+}
+
+[data-theme-group="light"] .sftp-table td {
+  border-bottom: 1px solid hsl(var(--border) / 0.65) !important;
+  color: hsl(var(--foreground)) !important;
+}
+
+[data-theme-group="light"] .sftp-table td:first-child span:last-child {
+  color: hsl(var(--foreground)) !important;
+}
+
+[data-theme-group="light"] .sftp-table tbody tr:hover {
+  background: hsl(var(--accent) / 0.45) !important;
+}
+
+[data-theme-group="light"] .sftp-table tbody tr[style*="background-color: hsl(var(--accent))"],
+[data-theme-group="light"] .sftp-table tbody tr[style*="background-color: hsl(var(--accent))"] td {
+  background: hsl(var(--accent)) !important;
+}
+
+[data-theme-group="light"] .sftp-table .shadcn-btn-ghost {
+  color: hsl(var(--muted-foreground)) !important;
+}
+
+[data-theme-group="light"] .sftp-table .shadcn-btn-ghost:hover {
+  color: hsl(var(--foreground)) !important;
+  background: hsl(var(--secondary)) !important;
+}
+
+[data-theme-group="light"] .sftp-summary {
+  color: hsl(var(--muted-foreground)) !important;
+}
+
+[data-theme-group="light"] .monitor-stat-card {
+  background: hsl(var(--background)) !important;
+  border-color: hsl(var(--border)) !important;
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.04), 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+[data-theme-group="light"] .monitor-stat-card span,
+[data-theme-group="light"] .monitor-empty {
+  color: hsl(var(--muted-foreground)) !important;
+}
+
+[data-theme-group="light"] .monitor-stat-card strong,
+[data-theme-group="light"] .monitor-legend {
+  color: hsl(var(--foreground)) !important;
+}
+
+[data-theme-group="light"] .monitor-stat-card-wide strong {
+  color: hsl(var(--primary)) !important;
+}
+
+[data-theme-group="light"] .monitor-table-wrap {
+  background: hsl(var(--card)) !important;
+  border-color: hsl(var(--border)) !important;
+}
+
+[data-theme-group="light"] .monitor-table thead,
+[data-theme-group="light"] .monitor-table th {
+  background: hsl(var(--background)) !important;
+  border-bottom-color: hsl(var(--border)) !important;
+  color: hsl(var(--muted-foreground)) !important;
+}
+
+[data-theme-group="light"] .monitor-table td,
+[data-theme-group="light"] .monitor-table td:nth-child(1) {
+  border-bottom-color: hsl(var(--border) / 0.65) !important;
+  color: hsl(var(--foreground)) !important;
+}
+
+[data-theme-group="light"] .monitor-table tbody tr:hover {
+  background: hsl(var(--accent) / 0.45) !important;
+}
+
+/* Tactile Terminal Toolbar & Quick Bar inside Display Screen Well */
+[data-theme-group="light"] .terminal-toolbar,
+[data-theme-group="light"] .terminal-quick-cmds-bar {
+  background: hsl(var(--card)) !important;
+  border-color: hsl(var(--border)) !important;
+}
+
+[data-theme-group="light"] .terminal-actions-right > button,
+[data-theme-group="light"] .terminal-actions-right > div > button,
+[data-theme-group="light"] .terminal-btn-group > button,
+[data-theme-group="light"] .terminal-tab-pill,
+[data-theme-group="light"] .terminal-tab-new,
+[data-theme-group="light"] .terminal-cmd-chip,
+[data-theme-group="light"] .terminal-cmd-send {
+  background: linear-gradient(180deg, #ffffff 0%, hsl(var(--background)) 100%) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 1px 2px rgba(15, 23, 42, 0.05) !important;
+}
+
+/* Also soften dark-mode SFTP path bar wrapper so button inside doesn't look double-boxed */
+.sftp-toolbar > div:nth-child(2) {
+  background: transparent !important;
+  border: none !important;
+  padding: 0 !important;
+  gap: 6px !important;
 }
