@@ -1,6 +1,7 @@
 # SSH-MCP Desktop
 
 [![Latest release](https://img.shields.io/github/v/release/civilization-os/ssh-mcp?display_name=tag&sort=semver)](https://github.com/civilization-os/ssh-mcp/releases/latest)
+[![CI](https://github.com/civilization-os/ssh-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/civilization-os/ssh-mcp/actions/workflows/ci.yml)
 [![Desktop release](https://github.com/civilization-os/ssh-mcp/actions/workflows/desktop-release.yml/badge.svg)](https://github.com/civilization-os/ssh-mcp/actions/workflows/desktop-release.yml)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6.svg)](https://www.typescriptlang.org/)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D20.19-339933.svg)](https://nodejs.org/)
@@ -8,9 +9,11 @@
 
 > Let AI operate. Keep a human at the helm.
 
-SSH-MCP Desktop is a Windows operations workspace that lets AI agents and humans share the same real SSH terminal. The Desktop app owns the runtime, connections, authorization switch, and lifecycle: an MCP client can use SSH capabilities only while the app is running and **MCP access** is enabled.
+A Windows desktop workspace for human-supervised remote operations with Codex and other Model Context Protocol (MCP) clients.
 
-**Languages:** English · [简体中文](README.zh-CN.md)
+SSH-MCP Desktop lets an operator and an AI agent work in the same persistent SSH terminal, rather than sending a series of isolated commands. The Desktop app owns the runtime, connections, authorization switch, and lifecycle: an MCP client can discover and invoke SSH capabilities only while the app is running and **MCP access** is enabled.
+
+**Links:** English · [简体中文](README.zh-CN.md) · [Releases](https://github.com/civilization-os/ssh-mcp/releases) · [Install Guide](install.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 ## Why SSH-MCP Desktop?
 
@@ -52,14 +55,14 @@ AI client (Codex / Claude / Cursor / Windsurf)
 
 The app renders the original SSH byte stream with xterm.js. MCP reads process that same stream through a headless terminal model, so carriage returns, backspace, tabs, ANSI erase and cursor movement, alternate screens, and wide characters have their real terminal meaning.
 
-`ssh_shell_read` supports:
+`ssh_shell_write` and `ssh_shell_read` support:
 
 - `inputBase64` for escape-free script inputs (bypasses multi-layer JSON/Bash quote and backslash corruption);
-- Composite write mode in `ssh_shell_write` (pass `waitMs` or `expect` to wait and return output directly, reducing tool roundtrips by 50%);
-- Token-efficient lightweight response in `ssh_shell_read` (omits bulky `screen` and echo by default, saving 70%+ tokens and preventing host-side pruning);
-- Auto-fallback for omitted `shellId` (automatically uses the most recent active shell);
-- Accurate `expect` regex matching against real program output;
-- On-demand snapshots via `includeScreen`, `includeEcho`, `tailLines`, and `peek`.
+- composite write mode in `ssh_shell_write` (pass `waitMs` or `expect` to wait and return output directly in a single tool call);
+- compact incremental responses in `ssh_shell_read` (omits full `screen` snapshots and echoed input by default to reduce context overhead and avoid client-side truncation);
+- auto-fallback for omitted `shellId` (automatically targets the most recent active shell);
+- accurate `expect` regex matching against real program output (`programOutput`);
+- on-demand views via `includeScreen`, `includeEcho`, `tailLines`, and `peek`.
 
 This prevents completion markers in a Bash prompt or command echo from matching before the program actually prints them.
 
@@ -171,6 +174,7 @@ git clone https://github.com/civilization-os/ssh-mcp.git
 cd ssh-mcp
 npm install
 npm --prefix ui install
+npm --prefix ui run lint
 npm run typecheck
 npm test
 npm run desktop:dev
@@ -213,7 +217,12 @@ ui/src/                  # React Desktop renderer
 
 ## Releases
 
-A tag such as `v2.5.5` must match the version in `package.json`. The Desktop Release workflow validates the version, runs type checks and tests, builds the Windows NSIS installer, and publishes the installer, block map, and `latest.yml` required by the in-app updater.
+A tag such as `v2.5.23` must match the version in `package.json`. The Desktop Release workflow validates the version, runs type checks and tests, builds the Windows NSIS installer, and publishes the installer, block map, and `latest.yml` required by the in-app updater.
+
+## Contributing and security
+
+- See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, PR conventions, and testing guidance on shared PTY, authorization states, and SFTP.
+- See [SECURITY.md](SECURITY.md) for vulnerability reporting instructions and documented security boundaries.
 
 ## License
 

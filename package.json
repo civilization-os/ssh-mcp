@@ -3,6 +3,27 @@
   "version": "2.5.23",
   "description": "Desktop-controlled MCP runtime for human-supervised SSH operations",
   "author": "civilization-os contributors",
+  "license": "MIT",
+  "homepage": "https://github.com/civilization-os/ssh-mcp#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/civilization-os/ssh-mcp.git"
+  },
+  "bugs": {
+    "url": "https://github.com/civilization-os/ssh-mcp/issues"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "ssh",
+    "sftp",
+    "pty",
+    "terminal",
+    "codex",
+    "electron",
+    "human-in-the-loop",
+    "devops"
+  ],
   "type": "module",
   "main": "desktop-dist/main.js",
   "bin": {

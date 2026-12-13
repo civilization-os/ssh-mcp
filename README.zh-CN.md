@@ -1,6 +1,7 @@
 # SSH-MCP Desktop
 
 [![最新版本](https://img.shields.io/github/v/release/civilization-os/ssh-mcp?display_name=tag&sort=semver)](https://github.com/civilization-os/ssh-mcp/releases/latest)
+[![CI](https://github.com/civilization-os/ssh-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/civilization-os/ssh-mcp/actions/workflows/ci.yml)
 [![桌面版发布](https://github.com/civilization-os/ssh-mcp/actions/workflows/desktop-release.yml/badge.svg)](https://github.com/civilization-os/ssh-mcp/actions/workflows/desktop-release.yml)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6.svg)](https://www.typescriptlang.org/)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D20.19-339933.svg)](https://nodejs.org/)
@@ -8,9 +9,11 @@
 
 > 让 AI 执行，让人始终掌舵。
 
-SSH-MCP Desktop 是一个面向 Windows 的人机协同运维工作台，让 AI Agent 与用户共享同一个真实 SSH 终端。Desktop App 负责运行时、连接、授权开关和完整生命周期：只有 APP 正在运行且 **MCP 访问**已开启时，MCP 客户端才能使用 SSH 能力。
+面向 Codex 等模型上下文协议（MCP）客户端的 Windows 桌面远程运维工作台，让 AI Agent 与人类操作者共享同一个真实 SSH 终端。
 
-**语言：** [English](README.md) · 简体中文
+SSH-MCP Desktop 负责托管运行时、连接池、授权开关与完整生命周期：只有 Desktop App 正在运行且 **MCP 访问**已开启时，MCP 客户端才能发现并调用 SSH 能力。
+
+**导航：** [English](README.md) · 简体中文 · [GitHub Releases](https://github.com/civilization-os/ssh-mcp/releases) · [安装指南](install.md) · [贡献指南](CONTRIBUTING.md) · [安全政策](SECURITY.md)
 
 ## 为什么选择 SSH-MCP Desktop？
 
@@ -52,13 +55,14 @@ AI 客户端（Codex / Claude / Cursor / Windsurf）
 
 APP 使用 xterm.js 渲染原始 SSH 字节流；MCP 读取则将同一份字节流交给无头终端模型处理。因此，回车、退格、制表符、ANSI 擦除与游标移动、备用屏幕和宽字符都会按真实终端语义生效。
 
-`ssh_shell_read` 支持：
+`ssh_shell_write` 与 `ssh_shell_read` 支持：
 
-- 只对程序输出执行 `expect` 匹配，避免命令回显提前命中；
-- `content`、`inputEcho` 和 `programOutput` 三种输出视图；
-- 增量读取、`peek`、`tailLines` 和输出长度限制；
-- 游标与终端尺寸信息；
-- 可选的保活心跳。
+- `inputBase64` 免转义脚本输入（避免多层 JSON / Bash 引号和反斜杠转义损坏）；
+- `ssh_shell_write` 复合写入模式（传入 `waitMs` 或 `expect`，可在单次工具调用中写入并直接等待返回输出）；
+- `ssh_shell_read` 精简增量响应（默认省略完整 `screen` 快照与命令回显，减少上下文体积并避免客户端截断）；
+- 省略 `shellId` 时自动回落到最近活跃的 Shell；
+- 只对真实程序输出（`programOutput`）执行 `expect` 正则匹配，避免命令回显提前命中；
+- 通过 `includeScreen`、`includeEcho`、`tailLines` 与 `peek` 按需获取整屏视图或历史尾部。
 
 即使 Bash 提示符回显了完整命令，完成标记也不会在程序真正输出之前被误判。
 
@@ -170,6 +174,7 @@ git clone https://github.com/civilization-os/ssh-mcp.git
 cd ssh-mcp
 npm install
 npm --prefix ui install
+npm --prefix ui run lint
 npm run typecheck
 npm test
 npm run desktop:dev
@@ -212,7 +217,12 @@ ui/src/                  # React Desktop 渲染器
 
 ## 发布
 
-`v2.5.5` 这样的标签必须与 `package.json` 中的版本一致。Desktop Release 工作流会校验版本、执行类型检查和测试、构建 Windows NSIS 安装包，并发布 APP 在线更新所需的安装包、block map 和 `latest.yml`。
+`v2.5.23` 这样的标签必须与 `package.json` 中的版本一致。Desktop Release 工作流会校验版本、执行类型检查和测试、构建 Windows NSIS 安装包，并发布 APP 在线更新所需的安装包、block map 和 `latest.yml`。
+
+## 贡献与安全
+
+- 有关本地开发、PR 规范及共享 PTY / 授权边界 / SFTP 测试建议，请参阅 [贡献指南](CONTRIBUTING.md)。
+- 有关漏洞私密披露流程与安全边界说明，请参阅 [安全政策](SECURITY.md)。
 
 ## 许可证
 

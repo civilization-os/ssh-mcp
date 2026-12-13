@@ -406,7 +406,7 @@ const TOOL_CATALOG = [
     },
     {
       name: "ssh_shell_write",
-      description: "Write input to an interactive shell.\n\n【常用速查】：\n  {input: \"ls -la\"}                 → 写入命令并自动执行\n  {input: \"npm i\", expect: \"DONE\"}  → 发送命令并等待完成，一步到位（单次往返替代 write + read）\n  {input: \"cat /log\", waitMs: 500}   → 写入后等待静默 500ms 直接返回输出\n  {inputBase64: \"...\", waitMs: 500} → 免转义脚本输入（无惧awk/引号/$）\n\n特性：\n1. 省略 shellId 时自动使用最近活跃 shell；\n2. 复合模式：传入 expect 或 waitMs 时，写完后自动等待命令结束并直接返回执行输出，无需再调用 read；\n3. inputBase64：输入 Base64 字符串，工具端精确解码，彻底避免 JSON/Bash 多层引号与反斜杠转义破坏；\n4. raw: true 禁用末尾自动追加换行（用于交互按键如 Ctrl+C、密码输入等）。",
+      description: "Write input to an interactive shell.\n\nQuick examples:\n  {input: \"ls -la\"}                 -> send command with auto newline\n  {input: \"npm i\", expect: \"DONE\"}  -> write and wait for output in a single call\n  {input: \"cat /log\", waitMs: 500}  -> write, wait 500ms of silence, and return output\n  {inputBase64: \"...\", waitMs: 500} -> escape-free script input (safe for awk/quotes/$)\n\nFeatures:\n1. Defaults to the most recent active shell when shellId is omitted.\n2. Composite mode: pass expect or waitMs to wait for completion and return output directly without a separate read.\n3. inputBase64: decodes Base64 input directly to avoid JSON/Bash quote and backslash escaping issues.\n4. raw: true disables auto-appending a newline (for interactive keys such as Ctrl+C or password prompts).",
       inputSchema: {
         type: "object",
         properties: {
@@ -425,7 +425,7 @@ const TOOL_CATALOG = [
     },
     {
       name: "ssh_shell_read",
-      description: "Read output from an interactive shell as a rendered terminal.\n\n【常用速查】：\n  {shellId}                     → 读增量（默认精简）\n  {shellId, expect:\"DONE\"}      → 等命令结束，替代 sleep 轮询\n  {shellId, tailLines:20}       → 限行省 token\n  {shellId, peek:true}          → 看整屏（含 screen/cursor）\n\n特性：\n1. 省略 shellId 时自动使用最近活跃 shell；\n2. 默认返回精简结构（output/content 均为净输出，已剥离长命令自身回显），默认不返回几十行 screen 与重复的 inputEcho，体积减少 70%+ 防止中段截断；\n3. 如需查看整屏全量视图，请传 includeScreen: true 或 peek: true。",
+      description: "Read output from an interactive shell as a rendered terminal.\n\nQuick examples:\n  {shellId}                     -> read incremental output (compact by default)\n  {shellId, expect:\"DONE\"}      -> wait for command completion instead of polling\n  {shellId, tailLines:20}       -> limit to last 20 lines\n  {shellId, peek:true}          -> inspect full screen snapshot without advancing cursor\n\nFeatures:\n1. Defaults to the most recent active shell when shellId is omitted.\n2. Compact by default: returns net program output (with echoed command stripped) and omits full screen snapshots and inputEcho unless requested.\n3. Pass includeScreen: true or peek: true when you need the full rendered terminal screen.",
       inputSchema: {
         type: "object",
         properties: {

@@ -1,165 +1,73 @@
-# ssh-mcp Installation Guide
+# SSH-MCP Desktop Installation Guide
 
-This guide is written for both humans and AI agents. Follow one install path, then restart or reload your MCP client so it can discover the new server.
+SSH-MCP Desktop owns the local SSH runtime and MCP authorization gate. AI clients connect to the installed MCP stdio Bridge (`ssh-mcp-bridge.cmd`), which communicates with the running Desktop application over loopback with a per-launch authorization token.
+
+> An `npx`-only setup is no longer supported; the Bridge does not start the Desktop runtime on its own.
 
 ## Requirements
 
-- Node.js 18 or newer
-- npm
-- An MCP-compatible client such as Codex, Claude Code, Claude Desktop, Cursor, Windsurf, Continue, or OpenCode
+- Windows 10/11 x64 (for the packaged Desktop app)
+- An MCP-compatible client such as Codex, Claude Code, Claude Desktop, Cursor, or Windsurf
+- For building from source: Node.js `>= 20.19.0` and npm
 
-## Option 1: Codex Global Config
+## Option 1: Install the Packaged Windows App (Recommended)
 
-Use this when you want `ssh-mcp` available in every Codex project.
+1. Download the latest `SSH-MCP-Desktop-Setup-*-x64.exe` installer from [GitHub Releases](https://github.com/civilization-os/ssh-mcp/releases/latest).
+2. Run the NSIS installer (supports custom install directories and creates Start Menu / desktop shortcuts).
+3. Open **SSH-MCP Desktop** and add or select an SSH connection.
+4. Click **Connect AI** in the left control rail to copy the exact configuration for your installation path.
 
-1. Clone and build the project:
-
-```bash
-git clone https://github.com/civilization-os/ssh-mcp.git
-cd ssh-mcp
-npm install
-npm run build
-```
-
-2. Add this block to your Codex config file.
-
-Windows:
+### Codex (`~/.codex/config.toml`)
 
 ```toml
-# C:\Users\<you>\.codex\config.toml
 [mcp_servers."ssh-mcp"]
-command = "node"
-args = ['C:\absolute\path\to\ssh-mcp\build\index.js']
+command = "C:\\Users\\YOUR_NAME\\AppData\\Local\\Programs\\SSH-MCP Desktop\\ssh-mcp-bridge.cmd"
 ```
 
-macOS/Linux:
+### JSON-based MCP clients (Claude Desktop, Claude Code, Cursor, Windsurf)
 
-```toml
-# ~/.codex/config.toml
-[mcp_servers."ssh-mcp"]
-command = "node"
-args = ["/absolute/path/to/ssh-mcp/build/index.js"]
+```json
+{
+  "mcpServers": {
+    "ssh-mcp": {
+      "command": "C:\\Users\\YOUR_NAME\\AppData\\Local\\Programs\\SSH-MCP Desktop\\ssh-mcp-bridge.cmd"
+    }
+  }
+}
 ```
 
-3. Reload Codex or open a new task.
+> Always prefer the configuration copied directly from **Connect AI** in the app, especially if you chose a custom installation directory.
 
-4. Verify that tools such as `ssh_connect`, `ssh_sessions`, `ssh_shell`, and `ssh_file_list` are available.
+5. Turn on **MCP access** in the left sidebar of SSH-MCP Desktop, then restart or reload your AI client if it does not discover tools immediately.
 
-## Option 2: Project-Level `.mcp.json`
+## Option 2: Run from Source (Development)
 
-Use this when you want `ssh-mcp` enabled only for one workspace.
-
-1. Clone and build:
-
-```bash
+```powershell
 git clone https://github.com/civilization-os/ssh-mcp.git
 cd ssh-mcp
 npm install
-npm run build
+npm --prefix ui install
+npm run typecheck
+npm test
+npm run desktop:dev
 ```
 
-2. Create `.mcp.json` in your workspace or copy `.mcp.json.example`:
-
-```json
-{
-  "mcpServers": {
-    "ssh-mcp": {
-      "command": "node",
-      "args": ["/absolute/path/to/ssh-mcp/build/index.js"]
-    }
-  }
-}
-```
-
-On Windows, forward slashes are also accepted by Node:
-
-```json
-{
-  "mcpServers": {
-    "ssh-mcp": {
-      "command": "node",
-      "args": ["C:/absolute/path/to/ssh-mcp/build/index.js"]
-    }
-  }
-}
-```
-
-3. Reload your MCP client or open a new task.
-
-## Option 3: `npx`
-
-Use this when you do not want a local clone.
-
-```json
-{
-  "mcpServers": {
-    "ssh-mcp": {
-      "command": "npx",
-      "args": ["-y", "github:civilization-os/ssh-mcp"]
-    }
-  }
-}
-```
-
-## Option 4: Run Locally for Development
-
-```bash
-git clone https://github.com/civilization-os/ssh-mcp.git
-cd ssh-mcp
-npm install
-npm run build
-node build/index.js
-```
-
-For normal MCP client usage, do not manually keep `node build/index.js` running. Configure the client and let it start the server on demand.
-
-## Dashboard
-
-After the MCP server starts, the built-in browser console is available at:
-
-```text
-http://localhost:12222
-```
-
-If another `ssh-mcp` UI is already running, new MCP server processes reuse it. If port `12222` is occupied by a different process, `ssh-mcp` tries the next available port and prints the actual URL in startup logs.
+When running in development mode, keep the Electron Desktop window open and turn on **MCP access**, or point your MCP client to `node build/index.js` while the Desktop app is running.
 
 ## Verify Installation
 
-Ask your MCP client to list tools. A successful install exposes tools such as:
+While **SSH-MCP Desktop** is running with **MCP access** enabled, you can run the smoke check from the repository root:
 
-```text
-ssh_connect
-ssh_disconnect
-ssh_sessions
-ssh_file_read
-ssh_file_write
-ssh_file_list
-ssh_shell
-ssh_shell_write
-ssh_shell_read
-ssh_shell_close
-ssh_shell_list
-ssh_sysinfo
-ssh_processes
-ssh_disk_usage
-```
-
-You can also run the local smoke check from this repo:
-
-```bash
+```powershell
+npm run build:server
 node check.mjs
 ```
 
-Expected output starts with:
-
-```text
-Total tools: 21
-```
+Expected output lists all 24 tools (`Total tools: 24`), including `ssh_connect`, `ssh_sessions`, `ssh_shell`, `ssh_shell_write`, `ssh_shell_read`, `ssh_file_list`, `ssh_file_upload`, `ssh_file_download`, `ssh_sysinfo`, and `ssh_proc_info`. When **MCP access** is turned off, `Total tools: 0` is expected.
 
 ## Troubleshooting
 
-- If tools do not appear, reload the MCP client or open a new task.
-- If `build/index.js` is missing, run `npm run build`.
-- If the dashboard does not open on `12222`, check startup logs for the actual port.
-- If an old daemon is still running, stop the process that owns port `12222`, then let your MCP client start `ssh-mcp` again.
-- Credentials are kept in process memory only. SSH passwords, private keys, and kubeconfig content are not persisted across process restarts.
+- **Bridge exits with "SSH-MCP Desktop is not running"**: Open SSH-MCP Desktop before starting or reloading the MCP client.
+- **Client connects but sees 0 tools**: Ensure the **MCP access** switch in SSH-MCP Desktop is turned on.
+- **Wrong bridge path**: Use **Connect AI** inside the app to copy the actual installed `ssh-mcp-bridge.cmd` path.
+- **Local data & credentials**: Saved SSH profiles and encrypted credentials (AES-256-GCM) are stored under the Desktop AppData directory (`%APPDATA%\SSH-MCP Desktop`), and manual proxy passwords use OS `safeStorage`. The uninstaller can optionally remove local data.
