@@ -2,6 +2,20 @@
 
 本文件记录 `ssh-mcp` 各桌面端与服务端版本的主要功能更新与问题修复。
 
+## v2.6.0 (2026-12-15)
+
+### 新增与优化 (Features & Improvements)
+- **环境分组与节点协同档案（人机对等共享上下文）**：
+  - 引入「环境组（Environment Group）→ 服务器节点（Session）」两层持久化模型（新增原子写盘的 `groups.json` 并向后兼容扩展 `sessions-meta.json`），支持环境等级（`prod` / `staging` / `dev` / `test` / `local` / `custom`）、共享操作注意事项、Markdown 架构与排障笔记、共享变量（`metadata`）、标签及节点角色（`role`）。
+  - 新增 7 个与人类 UI 权限对等的 MCP 工具（`ssh_groups`、`ssh_group_get`、`ssh_group_create`、`ssh_group_update`、`ssh_group_delete`、`ssh_session_context_get`、`ssh_session_context_update`）以及 `mcp://ssh/groups`、`mcp://ssh/group/{groupId}`、`mcp://ssh/session/{sessionId}/context` 资源模板；`ssh_connect` 与 `ssh_sessions` 自动附带所属环境等级、组名、角色与注意事项。
+  - 新增 `/api/groups`、`/api/groups/:groupId`、`/api/sessions/:sessionId/context` REST 接口与 `groups_changed` SSE 实时推送。
+- **桌面端硬件机架分组 UI 与动效体验**：
+  - 左侧侧边栏升级为可折叠的环境分组机架外壳（按环境等级着色的左侧导轨与徽章），支持新建环境组、一键从组内新建服务器、以及直接**拖拽服务器卡片跨组切换环境或拖出至未分组**（不中断现有 SSH 会话，支持折叠组悬停自动展开）。
+  - 顶部显示器边框新增可点击的环境铭牌与角色芯片，左侧导航槽新增独立懒加载的「环境档案」双栏协作视图（支持组级档案、单机差异档案、同组节点拓扑矩阵与 AI 有效合并属性预览，适配深色/浅色全部 5 套主题）。
+  - 接入 `motion/react` `LayoutGroup`、`layoutId` 与果冻弹性物理曲线，为移动提示条添加果冻挤压回弹动画，为会话跨组拉入/拉出添加流畅飞行与落位回弹效果（同时尊重系统 `prefers-reduced-motion` 设置）。
+- **测试覆盖**：
+  - 新增 `src/groups.test.ts` 与扩展 `src/handlers/mcp.test.ts`，总测试通过数提升至 150 个。
+
 ## v2.5.23 (2026-12-13)
 
 ### 新增与优化 (Features & Improvements)

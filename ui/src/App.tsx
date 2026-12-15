@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState, useRef } from "react";
-import { motion, AnimatePresence } from "motion/react";
+import { motion, AnimatePresence, LayoutGroup, MotionConfig } from "motion/react";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
 import { GsapAnimatedNumber } from "./GsapAnimatedNumber";
@@ -8,34 +8,25 @@ import type { Language } from "./i18n";
 import { DesktopSettingsControl } from "./DesktopSettings";
 import { McpSetupControl } from "./McpSetup";
 import { DARK_THEMES, LIGHT_THEMES, THEMES, applyThemeToDocument, getSavedTheme, getThemePreset, saveTheme, type ThemeId } from "./themes";
+import {
+  ENV_LEVEL_META,
+  ENV_LEVEL_ORDER,
+  type EnvironmentGroup,
+  type EnvironmentLevel,
+  type SshSession,
+} from "./envTypes";
 
 const EditorView = lazy(() => import("./EditorView").then(m => ({ default: m.EditorView })));
 const SftpView = lazy(() => import("./SftpView").then(m => ({ default: m.SftpView })));
 const MonitorView = lazy(() => import("./MonitorView").then(m => ({ default: m.MonitorView })));
 const TerminalPanel = lazy(() => import("./TerminalPanel").then(m => ({ default: m.TerminalPanel })));
+const EnvironmentView = lazy(() => import("./EnvironmentView").then(m => ({ default: m.EnvironmentView })));
 
 gsap.registerPlugin(useGSAP);
 import {
-  Activity, ChevronLeft, ChevronRight, FileText, Pencil, Plus, Server, Search,
-  ShieldCheck, TerminalSquare, Trash2, Key, Lock, X, Globe, Palette
+  Activity, ChevronDown, ChevronLeft, ChevronRight, FileText, FolderPlus, GripVertical, Layers, NotebookText,
+  Pencil, Plus, Server, Search, ShieldCheck, TerminalSquare, Trash2, Key, Lock, X, Globe, Palette
 } from "lucide-react";
-
-interface SshSession {
-  id: string;
-  label: string;
-  host: string;
-  port: number;
-  username: string;
-  createdAt?: number;
-  lastUsedAt?: number;
-  idleTimeoutMs?: number;
-  authType?: "password" | "privateKey";
-  hasPassword?: boolean;
-  hasPrivateKey?: boolean;
-  connected?: boolean;
-  proxyEnabled?: boolean;
-  proxyUrl?: string;
-}
 
 interface ShellSession {
   id: string;
@@ -54,6 +45,8 @@ interface SessionPayload {
   privateKey?: string;
   proxyEnabled?: boolean;
   proxyUrl?: string;
+  groupId?: string | null;
+  role?: string | null;
 }
 
 
@@ -195,88 +188,133 @@ function DesktopMcpControl({ collapsed, lang }: { collapsed: boolean; lang: Lang
 function SessionItem({ 
   sess, 
   isSelected, 
+  isDragging,
+  isJustLanded,
   onSelect, 
   onEdit, 
   onDelete, 
+  onDragStartSession,
+  onDragEndSession,
   lang,
   pingMs 
 }: { 
   sess: SshSession; 
   isSelected: boolean; 
+  isDragging?: boolean;
+  isJustLanded?: boolean;
   onSelect: () => void; 
   onEdit: () => void; 
   onDelete: () => void;
+  onDragStartSession?: (e: React.DragEvent<HTMLDivElement>) => void;
+  onDragEndSession?: () => void;
   lang: Language;
   pingMs?: number | null;
 }) {
   return (
     <motion.div
       layout
-      whileHover={{ y: -1, transition: { duration: 0.15 } }}
-      whileTap={{ scale: 0.988 }}
-      onClick={onSelect}
-      className={`session-card ${isSelected ? "is-selected" : ""}`}
+      layoutId={`session-blade-${sess.id}`}
+      initial={{ opacity: 0, scale: 0.92, y: -6 }}
+      animate={{
+        opacity: 1,
+        scale: 1,
+        y: 0,
+      }}
+      exit={{ opacity: 0, scale: 0.9, y: -4, transition: { duration: 0.16 } }}
+      transition={{
+        layout: { type: "spring", stiffness: 430, damping: 28, mass: 0.88 },
+        opacity: { duration: 0.18 },
+        scale: { type: "spring", stiffness: 460, damping: 24 },
+      }}
+      className="session-motion-slot"
     >
-      <div className="session-card-head">
-        <span className="session-card-icon"><Server size={15} /></span>
-        <div className="session-card-title">
-          <strong>{sess.label}</strong>
-          <small>{sess.username}@{sess.host}:{sess.port}</small>
-        </div>
-        <div className="session-card-actions">
-          <button
-            onClick={(e) => { e.stopPropagation(); onEdit(); }}
-            aria-label={lang === "zh" ? "编辑服务器" : "Edit server"}
-          >
-            <Pencil size={13} />
-          </button>
-          <button
-            onClick={(e) => { e.stopPropagation(); onDelete(); }}
-            aria-label={lang === "zh" ? "删除服务器" : "Delete server"}
-          >
-            <Trash2 size={13} />
-          </button>
-        </div>
-      </div>
-      <div className="session-card-foot" title={sess.connected ? translations[lang].heartbeatTooltip : (lang === "zh" ? "连接已断开，需要重新编辑输入密码/密钥重新连接" : "Connection disconnected, needs credentials to reconnect")}>
-        <span className={`session-health ${sess.connected ? "is-online" : ""}`}><i /></span>
-        <span>
-          {sess.connected ? (
-            <>
-              {translations[lang].heartbeatActive}
-              {pingMs != null && (
-                <> (<GsapAnimatedNumber value={pingMs} decimals={0} suffix="ms" duration={0.35} />)</>
+      <div
+        draggable
+        onDragStart={onDragStartSession}
+        onDragEnd={onDragEndSession}
+        className={`session-drag-wrap ${isDragging ? "is-dragging" : ""} ${isJustLanded ? "is-just-landed" : ""}`}
+        title={lang === "zh" ? "拖拽卡片可切换所属环境组" : "Drag to move between environment groups"}
+      >
+        <motion.div
+          whileHover={isDragging ? undefined : { y: -1, transition: { duration: 0.15 } }}
+          whileTap={{ scale: 0.985 }}
+          onClick={onSelect}
+          className={`session-card ${isSelected ? "is-selected" : ""} ${isDragging ? "is-dragging" : ""} ${isJustLanded ? "is-just-landed" : ""}`}
+        >
+          <div className="session-card-head">
+            <span className="session-drag-handle" aria-hidden="true"><GripVertical size={12} /></span>
+            <span className="session-card-icon"><Server size={15} /></span>
+            <div className="session-card-title">
+              <div className="session-card-title-row">
+                <strong>{sess.label}</strong>
+                {sess.role && <span className="session-role-badge" title={sess.role}>{sess.role}</span>}
+              </div>
+              <small>{sess.username}@{sess.host}:{sess.port}</small>
+            </div>
+            <div className="session-card-actions">
+              <button
+                onClick={(e) => { e.stopPropagation(); onEdit(); }}
+                aria-label={lang === "zh" ? "编辑服务器" : "Edit server"}
+              >
+                <Pencil size={13} />
+              </button>
+              <button
+                onClick={(e) => { e.stopPropagation(); onDelete(); }}
+                aria-label={lang === "zh" ? "删除服务器" : "Delete server"}
+              >
+                <Trash2 size={13} />
+              </button>
+            </div>
+          </div>
+          <div className="session-card-foot" title={sess.connected ? translations[lang].heartbeatTooltip : (lang === "zh" ? "连接已断开，需要重新编辑输入密码/密钥重新连接" : "Connection disconnected, needs credentials to reconnect")}>
+            <span className={`session-health ${sess.connected ? "is-online" : ""}`}><i /></span>
+            <span>
+              {sess.connected ? (
+                <>
+                  {translations[lang].heartbeatActive}
+                  {pingMs != null && (
+                    <> (<GsapAnimatedNumber value={pingMs} decimals={0} suffix="ms" duration={0.35} />)</>
+                  )}
+                </>
+              ) : (
+                lang === "zh" ? "已断开" : "Disconnected"
               )}
-            </>
-          ) : (
-            lang === "zh" ? "已断开" : "Disconnected"
-          )}
-        </span>
-        <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: "5px" }}>
-          {sess.proxyEnabled && (
-            <span
-              className="session-proxy-tag"
-              title={sess.proxyUrl ? `Proxy: ${sess.proxyUrl}` : (lang === "zh" ? "通过全局代理连接" : "Connected via global proxy")}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "3px",
-                fontSize: "10px",
-                fontWeight: 700,
-                padding: "1px 5px",
-                borderRadius: "4px",
-                background: "hsl(var(--primary) / 0.15)",
-                color: "hsl(var(--primary))",
-                border: "1px solid hsl(var(--primary) / 0.3)",
-                lineHeight: "14px",
-              }}
-            >
-              <Globe size={10} />
-              {translations[lang].proxyBadge}
             </span>
-          )}
-          <em>{sess.authType === "privateKey" ? "KEY" : "PWD"}</em>
-        </div>
+            <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: "5px" }}>
+              {(sess.hasNotes || sess.summary) && (
+                <span
+                  className="session-note-indicator"
+                  title={sess.summary || (lang === "zh" ? "已记录节点笔记" : "Node notes recorded")}
+                >
+                  <NotebookText size={10} />
+                </span>
+              )}
+              {sess.proxyEnabled && (
+                <span
+                  className="session-proxy-tag"
+                  title={sess.proxyUrl ? `Proxy: ${sess.proxyUrl}` : (lang === "zh" ? "通过全局代理连接" : "Connected via global proxy")}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "3px",
+                    fontSize: "10px",
+                    fontWeight: 700,
+                    padding: "1px 5px",
+                    borderRadius: "4px",
+                    background: "hsl(var(--primary) / 0.15)",
+                    color: "hsl(var(--primary))",
+                    border: "1px solid hsl(var(--primary) / 0.3)",
+                    lineHeight: "14px",
+                  }}
+                >
+                  <Globe size={10} />
+                  {translations[lang].proxyBadge}
+                </span>
+              )}
+              <em>{sess.authType === "privateKey" ? "KEY" : "PWD"}</em>
+            </div>
+          </div>
+        </motion.div>
       </div>
     </motion.div>
   );
@@ -284,11 +322,23 @@ function SessionItem({
 
 export default function App() {
   const [sessions, setSessions] = useState<SshSession[]>([]);
+  const [groups, setGroups] = useState<EnvironmentGroup[]>([]);
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  const [focusedGroupId, setFocusedGroupId] = useState<string>("");
+  const [draggingSessionId, setDraggingSessionId] = useState<string>("");
+  const [dropTargetGroupId, setDropTargetGroupId] = useState<string | null>(null);
+  const [dragMoveNotice, setDragMoveNotice] = useState<{ id: number; text: string } | null>(null);
+  const [justLandedSessionId, setJustLandedSessionId] = useState<string>("");
+  const autoExpandTimerRef = useRef<number | null>(null);
+  const dragNoticeTimerRef = useRef<number | null>(null);
+  const landedTimerRef = useRef<number | null>(null);
+  const dragNoticeSeqRef = useRef(0);
   const [shells, setShells] = useState<ShellSession[]>([]);
   const [pingMs, setPingMs] = useState<number | null>(null);
   const [serverVersion, setServerVersion] = useState<string>("—");
   const [selectedSessionId, setSelectedSessionId] = useState<string>("");
   const [activeShellId, setActiveShellId] = useState<string>("");
+  const [refreshNonce, setRefreshNonce] = useState(0);
   
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [terminalMaximized, setTerminalMaximized] = useState(false);
@@ -310,7 +360,7 @@ export default function App() {
   };
   
   // Navigation Tabs
-  const [activeTab, setActiveTab] = useState<"terminal" | "sftp" | "monitor">("terminal");
+  const [activeTab, setActiveTab] = useState<"terminal" | "sftp" | "monitor" | "environment">("terminal");
   type SecondaryPaneContent = null | { type: "editor"; filePath: string } | { type: "monitor" };
   const [secondaryPane, setSecondaryPane] = useState<SecondaryPaneContent>(null);
   const [splitWidth, setSplitWidth] = useState(50);
@@ -321,6 +371,8 @@ export default function App() {
   const [editingSessionId, setEditingSessionId] = useState<string>("");
   const [initialAuthMethod, setInitialAuthMethod] = useState<"password" | "privateKey">("password");
   const [sessionNameInput, setSessionNameInput] = useState("");
+  const [sessionGroupIdInput, setSessionGroupIdInput] = useState("");
+  const [sessionRoleInput, setSessionRoleInput] = useState("");
   const [hostInput, setHostInput] = useState("");
   const [portInput, setPortInput] = useState("22");
   const [usernameInput, setUsernameInput] = useState("root");
@@ -331,6 +383,17 @@ export default function App() {
   const [proxyUrlInput, setProxyUrlInput] = useState("");
   const [connectLoading, setConnectLoading] = useState(false);
   const [connectError, setConnectError] = useState("");
+
+  // Create Environment Group Modal States
+  const [showCreateGroupModal, setShowCreateGroupModal] = useState(false);
+  const [newGroupName, setNewGroupName] = useState("");
+  const [newGroupEnv, setNewGroupEnv] = useState<EnvironmentLevel>("prod");
+  const [newGroupSummary, setNewGroupSummary] = useState("");
+  const [newGroupInstructions, setNewGroupInstructions] = useState("");
+  const [newGroupMemberIds, setNewGroupMemberIds] = useState<string[]>([]);
+  const [createGroupLoading, setCreateGroupLoading] = useState(false);
+  const [createGroupError, setCreateGroupError] = useState("");
+
   const sessionsListRef = useRef<HTMLDivElement>(null);
   const initialSessionAnimateRef = useRef(false);
 
@@ -363,6 +426,8 @@ export default function App() {
     setEditingSessionId("");
     setInitialAuthMethod("password");
     setSessionNameInput("");
+    setSessionGroupIdInput("");
+    setSessionRoleInput("");
     setHostInput("");
     setPortInput("22");
     setUsernameInput("root");
@@ -374,15 +439,164 @@ export default function App() {
     setConnectError("");
   };
 
-  const openCreateModal = () => {
+  const openCreateModal = (presetGroupId?: string) => {
     resetSessionForm();
+    if (presetGroupId) {
+      setSessionGroupIdInput(presetGroupId);
+    }
     setShowCreateModal(true);
+  };
+
+  const openCreateGroupModal = (assignSessionId?: string) => {
+    setNewGroupName("");
+    setNewGroupEnv("prod");
+    setNewGroupSummary("");
+    setNewGroupInstructions("");
+    setNewGroupMemberIds(assignSessionId ? [assignSessionId] : []);
+    setCreateGroupError("");
+    setShowCreateGroupModal(true);
+  };
+
+  const handleCreateGroup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newGroupName.trim() || createGroupLoading) return;
+    setCreateGroupLoading(true);
+    setCreateGroupError("");
+    try {
+      const res = await fetch(`${API_BASE}/api/groups`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: newGroupName.trim(),
+          environment: newGroupEnv,
+          summary: newGroupSummary.trim() || undefined,
+          instructions: newGroupInstructions.trim() || undefined,
+          memberSessionIds: newGroupMemberIds,
+        }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || `HTTP error ${res.status}`);
+      }
+      const created = (await res.json()) as EnvironmentGroup;
+      setShowCreateGroupModal(false);
+      setFocusedGroupId(created.id);
+      if (newGroupMemberIds.length > 0 && !selectedSessionId) {
+        setSelectedSessionId(newGroupMemberIds[0]);
+      }
+      setActiveTab("environment");
+      setRefreshNonce(n => n + 1);
+    } catch (err: unknown) {
+      setCreateGroupError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCreateGroupLoading(false);
+    }
+  };
+
+  const clearDragState = () => {
+    setDraggingSessionId("");
+    setDropTargetGroupId(null);
+    if (autoExpandTimerRef.current !== null) {
+      window.clearTimeout(autoExpandTimerRef.current);
+      autoExpandTimerRef.current = null;
+    }
+  };
+
+  const scheduleAutoExpandGroup = (groupKey: string) => {
+    if (!collapsedGroups[groupKey]) return;
+    if (autoExpandTimerRef.current !== null) {
+      window.clearTimeout(autoExpandTimerRef.current);
+    }
+    autoExpandTimerRef.current = window.setTimeout(() => {
+      setCollapsedGroups(prev => ({ ...prev, [groupKey]: false }));
+      autoExpandTimerRef.current = null;
+    }, 480);
+  };
+
+  const handleDropSessionToGroup = async (sessionId: string, targetGroupId: string | null) => {
+    clearDragState();
+    const session = sessions.find(s => s.id === sessionId);
+    if (!session) return;
+    const normalizedTarget = targetGroupId || undefined;
+    if ((session.groupId || undefined) === normalizedTarget) return;
+
+    const targetGroup = normalizedTarget ? groups.find(g => g.id === normalizedTarget) : undefined;
+    // Optimistic UI update for instant tactile feedback
+    setSessions(prev =>
+      prev.map(s =>
+        s.id === sessionId
+          ? {
+              ...s,
+              groupId: normalizedTarget,
+              groupName: targetGroup?.name,
+              environment: targetGroup?.environment,
+            }
+          : s
+      )
+    );
+    if (selectedSessionId === sessionId) {
+      setFocusedGroupId(normalizedTarget || "");
+    }
+    if (normalizedTarget && collapsedGroups[normalizedTarget]) {
+      setCollapsedGroups(prev => ({ ...prev, [normalizedTarget]: false }));
+    }
+
+    const msg = targetGroup
+      ? (lang === "zh" ? `已将「${session.label}」移入「${targetGroup.name}」` : `Moved "${session.label}" to "${targetGroup.name}"`)
+      : (lang === "zh" ? `已将「${session.label}」移出环境组` : `Moved "${session.label}" to Ungrouped`);
+    dragNoticeSeqRef.current += 1;
+    setDragMoveNotice({ id: dragNoticeSeqRef.current, text: msg });
+    if (dragNoticeTimerRef.current !== null) {
+      window.clearTimeout(dragNoticeTimerRef.current);
+    }
+    dragNoticeTimerRef.current = window.setTimeout(() => {
+      setDragMoveNotice(null);
+      dragNoticeTimerRef.current = null;
+    }, 2400);
+
+    setJustLandedSessionId(sessionId);
+    if (landedTimerRef.current !== null) {
+      window.clearTimeout(landedTimerRef.current);
+    }
+    landedTimerRef.current = window.setTimeout(() => {
+      setJustLandedSessionId("");
+      landedTimerRef.current = null;
+    }, 680);
+
+    try {
+      const res = await fetch(`${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/context`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ groupId: targetGroupId }),
+      });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      setRefreshNonce(n => n + 1);
+    } catch (err) {
+      console.error("Failed to move session between groups:", err);
+      setRefreshNonce(n => n + 1);
+    }
+  };
+
+  const openGroupDossier = (group: EnvironmentGroup) => {
+    setFocusedGroupId(group.id);
+    const currentSess = sessions.find(s => s.id === selectedSessionId);
+    if (!currentSess || currentSess.groupId !== group.id) {
+      const firstMember = sessions.find(s => s.groupId === group.id);
+      if (firstMember) {
+        setSelectedSessionId(firstMember.id);
+      }
+    }
+    setActiveTab("environment");
   };
 
   const openEditModal = (session: SshSession) => {
     setEditingSessionId(session.id);
     setInitialAuthMethod(session.authType === "privateKey" ? "privateKey" : "password");
     setSessionNameInput(session.label);
+    setSessionGroupIdInput(session.groupId || "");
+    setSessionRoleInput(session.role || session.context?.role || "");
     setHostInput(session.host);
     setPortInput(String(session.port));
     setUsernameInput(session.username);
@@ -395,18 +609,26 @@ export default function App() {
     setShowCreateModal(true);
   };
 
-  // Polling & SSE for sessions and shells
+  // Polling & SSE for sessions, groups, and shells
   useEffect(() => {
     let active = true;
     const fetchData = async () => {
       try {
         const start = performance.now();
-        const sRes = await fetch(`${API_BASE}/api/sessions`);
+        const [sRes, gRes] = await Promise.all([
+          fetch(`${API_BASE}/api/sessions`),
+          fetch(`${API_BASE}/api/groups`).catch(() => null),
+        ]);
         const sData = await sRes.json();
+        const gData = gRes?.ok ? await gRes.json() : [];
         if (!active) return;
         const latency = Math.round(performance.now() - start);
         setPingMs(latency);
         setSessions(sData);
+        if (Array.isArray(gData)) {
+          setGroups(gData);
+          setFocusedGroupId(prev => (prev && !gData.some((g: EnvironmentGroup) => g.id === prev) ? "" : prev));
+        }
 
         const vRes = await fetch(`${API_BASE}/api/version`).catch(() => null);
         if (vRes?.ok && active) {
@@ -432,7 +654,7 @@ export default function App() {
           setSecondaryPane(null);
         }
       } catch (err) {
-        console.error("Error fetching sessions/shells:", err);
+        console.error("Error fetching sessions/groups/shells:", err);
       }
     };
 
@@ -443,6 +665,9 @@ export default function App() {
     try {
       sse = new EventSource(`${API_BASE}/api/events`);
       sse.addEventListener("sessions_changed", () => {
+        if (active) fetchData();
+      });
+      sse.addEventListener("groups_changed", () => {
         if (active) fetchData();
       });
       sse.addEventListener("shells_changed", () => {
@@ -457,7 +682,7 @@ export default function App() {
       clearInterval(timer);
       if (sse) sse.close();
     };
-  }, []);
+  }, [refreshNonce]);
 
   const handleOpenShell = async () => {
     if (!selectedSessionId) return;
@@ -493,6 +718,8 @@ export default function App() {
         username: usernameInput,
         proxyEnabled: proxyEnabledInput,
         proxyUrl: proxyEnabledInput && proxyUrlInput.trim() ? proxyUrlInput.trim() : undefined,
+        groupId: sessionGroupIdInput || null,
+        role: sessionRoleInput.trim() || null,
       };
       if (authMethodInput === "password") {
         if (!isEditing || authMethodInput !== initialAuthMethod || passwordInput) {
@@ -589,6 +816,9 @@ export default function App() {
           setCommandPaletteOpen(false);
           return;
         }
+        if (showCreateGroupModal) {
+          setShowCreateGroupModal(false);
+        }
         if (showCreateModal) {
           setShowCreateModal(false);
           resetSessionForm();
@@ -600,7 +830,7 @@ export default function App() {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [commandPaletteOpen, showCreateModal, confirmTarget]);
+  }, [commandPaletteOpen, showCreateGroupModal, showCreateModal, confirmTarget]);
 
   const splitContainerRef = useRef<HTMLDivElement>(null);
 
@@ -638,7 +868,7 @@ export default function App() {
   const filteredShells = shells.filter(s => s.sessionId === selectedSessionId);
 
   return (
-    <>
+    <MotionConfig reducedMotion="user">
       <DesktopTitleBar lang={lang} session={sessions.find(session => session.id === selectedSessionId) ?? null} />
       <div className={`app-shell ${window.sshMcpDesktop ? "has-desktop-titlebar" : ""}`}>
       {/* Sidebar */}
@@ -756,11 +986,21 @@ export default function App() {
               type="button"
               className="rail-collapse"
               style={{ width: "38px", height: "34px", padding: 0 }}
-              onClick={openCreateModal}
+              onClick={() => openCreateModal()}
               title={t("connectNewSession")}
               aria-label={t("connectNewSession")}
             >
               <Plus size={15} />
+            </button>
+            <button
+              type="button"
+              className="rail-collapse"
+              style={{ width: "38px", height: "34px", padding: 0 }}
+              onClick={() => openCreateGroupModal(selectedSessionId || undefined)}
+              title={t("newGroup")}
+              aria-label={t("newGroup")}
+            >
+              <FolderPlus size={15} />
             </button>
             <button
               type="button"
@@ -814,8 +1054,9 @@ export default function App() {
             {([
               { id: "terminal", icon: <TerminalSquare size={16} />, label: t("tabTerminal") },
               { id: "sftp",     icon: <FileText size={16} />, label: t("tabSftp") },
-              { id: "monitor",  icon: <Activity size={16} />, label: t("tabMonitor") }
-            ] satisfies Array<{ id: "terminal" | "sftp" | "monitor"; icon: React.ReactNode; label: string }>).map(tab => {
+              { id: "monitor",  icon: <Activity size={16} />, label: t("tabMonitor") },
+              { id: "environment", icon: <Layers size={16} />, label: t("tabEnvironment") }
+            ] satisfies Array<{ id: "terminal" | "sftp" | "monitor" | "environment"; icon: React.ReactNode; label: string }>).map(tab => {
               const isActive = activeTab === tab.id;
               return (
                 <div
@@ -894,46 +1135,383 @@ export default function App() {
           <div ref={sessionsListRef} className="rail-scroll" style={{ width: "252px", padding: "14px 10px", height: "100%", overflowY: "auto", boxSizing: "border-box" }}>
           <div className="rail-section-heading">
             <div>
-              {t("sessionsTitle")} ({sessions.length})
+              {lang === "zh" ? `环境与会话 (${sessions.length})` : `Environments (${sessions.length})`}
             </div>
-            <button
-              onClick={openCreateModal}
-              className="rail-add-button"
-              style={{
-                width: "24px",
-                height: "24px",
-                padding: 0,
-                fontSize: "12px",
-              }}
-              title={t("connectNewSession")}
-            >
-              <Plus size={14} />
-            </button>
+            <div style={{ display: "flex", alignItems: "center", gap: "5px" }}>
+              <button
+                type="button"
+                onClick={() => openCreateGroupModal()}
+                className="rail-add-button"
+                style={{
+                  width: "24px",
+                  height: "24px",
+                  padding: 0,
+                  fontSize: "12px",
+                }}
+                title={t("newGroup")}
+              >
+                <FolderPlus size={13} />
+              </button>
+              <button
+                type="button"
+                onClick={() => openCreateModal()}
+                className="rail-add-button"
+                style={{
+                  width: "24px",
+                  height: "24px",
+                  padding: 0,
+                  fontSize: "12px",
+                }}
+                title={t("connectNewSession")}
+              >
+                <Plus size={14} />
+              </button>
+            </div>
           </div>
-          
-          {sessions.length === 0 ? (
-            <div className="rail-empty-state">
-              {t("noSessions")}
-            </div>
-          ) : (
-            sessions.map((sess) => (
+
+          <LayoutGroup id="env-rack-list">
+            <AnimatePresence mode="popLayout">
+              {dragMoveNotice && (
+                <motion.div
+                  key={dragMoveNotice.id}
+                  layout
+                  role="status"
+                  className="env-drag-toast"
+                  initial={{ opacity: 0, y: -12, scaleX: 0.72, scaleY: 1.26 }}
+                  animate={{
+                    opacity: 1,
+                    y: 0,
+                    scaleX: [0.74, 1.09, 0.95, 1.02, 1],
+                    scaleY: [1.24, 0.87, 1.06, 0.98, 1],
+                  }}
+                  exit={{
+                    opacity: 0,
+                    y: -8,
+                    scaleX: 0.84,
+                    scaleY: 0.72,
+                    transition: { duration: 0.2, ease: "easeIn" },
+                  }}
+                  transition={{
+                    opacity: { duration: 0.16 },
+                    y: { type: "spring", stiffness: 460, damping: 22 },
+                    scaleX: { duration: 0.52, times: [0, 0.34, 0.6, 0.82, 1], ease: "easeOut" },
+                    scaleY: { duration: 0.52, times: [0, 0.34, 0.6, 0.82, 1], ease: "easeOut" },
+                  }}
+                >
+                  <i className="env-drag-toast-dot" aria-hidden="true" />
+                  <span>{dragMoveNotice.text}</span>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+          {(() => {
+            const ungroupedSessions = sessions.filter(s => !s.groupId || !groups.some(g => g.id === s.groupId));
+            const draggingSession = draggingSessionId ? sessions.find(s => s.id === draggingSessionId) : undefined;
+            const renderSessionCard = (sess: SshSession) => (
               <SessionItem
                 key={sess.id}
                 sess={sess}
                 isSelected={selectedSessionId === sess.id}
+                isDragging={draggingSessionId === sess.id}
+                isJustLanded={justLandedSessionId === sess.id}
                 lang={lang}
                 pingMs={pingMs}
                 onSelect={() => {
                   setSelectedSessionId(sess.id);
+                  if (sess.groupId) setFocusedGroupId(sess.groupId);
                   if (activeShellId && shells.find(s => s.id === activeShellId)?.sessionId !== sess.id) {
                     setActiveShellId("");
                   }
                 }}
                 onEdit={() => openEditModal(sess)}
                 onDelete={() => setConfirmTarget({ id: sess.id, label: sess.label })}
+                onDragStartSession={(e) => {
+                  e.dataTransfer.effectAllowed = "move";
+                  e.dataTransfer.setData("text/x-ssh-mcp-session", sess.id);
+                  e.dataTransfer.setData("text/plain", sess.id);
+                  setDraggingSessionId(sess.id);
+                }}
+                onDragEndSession={clearDragState}
               />
-            ))
-          )}
+            );
+
+            if (sessions.length === 0 && groups.length === 0) {
+              return (
+                <div className="rail-empty-state">
+                  {t("noSessions")}
+                </div>
+              );
+            }
+
+            return (
+              <>
+                {groups.map(group => {
+                  const groupSessions = sessions.filter(s => s.groupId === group.id);
+                  const isGroupCollapsed = Boolean(collapsedGroups[group.id]);
+                  const hasSelectedMember = groupSessions.some(s => s.id === selectedSessionId);
+                  const isFocused = activeTab === "environment" && (focusedGroupId === group.id || hasSelectedMember);
+                  const canDropHere = Boolean(draggingSession && draggingSession.groupId !== group.id);
+                  const isDropTarget = canDropHere && dropTargetGroupId === group.id;
+                  const tierMeta = ENV_LEVEL_META[group.environment] || ENV_LEVEL_META.custom;
+                  return (
+                    <motion.div
+                      key={group.id}
+                      layout="position"
+                      animate={isDropTarget ? { scale: 1.016 } : { scale: 1 }}
+                      transition={{
+                        layout: { type: "spring", stiffness: 420, damping: 32 },
+                        scale: { type: "spring", stiffness: 520, damping: 22 },
+                      }}
+                      className={`env-rack-group is-env-${group.environment} ${isFocused ? "is-focused" : ""} ${isDropTarget ? "is-drop-target" : ""}`}
+                      onDragOver={(e) => {
+                        if (!canDropHere) return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = "move";
+                        if (dropTargetGroupId !== group.id) {
+                          setDropTargetGroupId(group.id);
+                          scheduleAutoExpandGroup(group.id);
+                        }
+                      }}
+                      onDragLeave={(e) => {
+                        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                          if (dropTargetGroupId === group.id) setDropTargetGroupId(null);
+                          if (autoExpandTimerRef.current !== null) {
+                            window.clearTimeout(autoExpandTimerRef.current);
+                            autoExpandTimerRef.current = null;
+                          }
+                        }
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const sid = e.dataTransfer.getData("text/x-ssh-mcp-session") || draggingSessionId;
+                        if (sid) void handleDropSessionToGroup(sid, group.id);
+                      }}
+                    >
+                      <div
+                        className="env-rack-header"
+                        onClick={() =>
+                          setCollapsedGroups(prev => ({ ...prev, [group.id]: !prev[group.id] }))
+                        }
+                        title={group.summary || group.name}
+                      >
+                        <span className="env-rack-chevron">
+                          {isGroupCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
+                        </span>
+                        <span className={`env-tier-pill is-${group.environment}`}>
+                          <i />
+                          {tierMeta.short}
+                        </span>
+                        <strong className="env-rack-name">{group.name}</strong>
+                        <span className="env-rack-count">
+                          {group.onlineCount}/{groupSessions.length}
+                        </span>
+                        <div className="env-rack-actions" onClick={e => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            onClick={() => openGroupDossier(group)}
+                            title={lang === "zh" ? "打开环境档案" : "Open environment dossier"}
+                            aria-label={lang === "zh" ? "打开环境档案" : "Open environment dossier"}
+                          >
+                            <Layers size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openCreateModal(group.id)}
+                            title={lang === "zh" ? "向此环境添加服务器" : "Add server to this group"}
+                            aria-label={lang === "zh" ? "向此环境添加服务器" : "Add server to this group"}
+                          >
+                            <Plus size={12} />
+                          </button>
+                        </div>
+                      </div>
+                      <AnimatePresence initial={false}>
+                        {isDropTarget && (
+                          <motion.div
+                            key="drop-banner"
+                            initial={{ opacity: 0, height: 0, scaleY: 0.7 }}
+                            animate={{ opacity: 1, height: "auto", scaleY: 1 }}
+                            exit={{ opacity: 0, height: 0, scaleY: 0.7 }}
+                            transition={{ type: "spring", stiffness: 480, damping: 28 }}
+                            style={{ overflow: "hidden", transformOrigin: "top center" }}
+                          >
+                            <div className="env-rack-drop-banner">
+                              {lang === "zh" ? `松手移入「${group.name}」` : `Drop to move into "${group.name}"`}
+                            </div>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+                      <AnimatePresence initial={false}>
+                        {!isGroupCollapsed && (
+                          <motion.div
+                            key="rack-body"
+                            initial={{ opacity: 0, height: 0 }}
+                            animate={{ opacity: 1, height: "auto" }}
+                            exit={{ opacity: 0, height: 0 }}
+                            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                            style={{ overflow: "hidden" }}
+                          >
+                            <div className="env-rack-body">
+                              {groupSessions.length === 0 ? (
+                                <button
+                                  type="button"
+                                  className="env-rack-empty-slot"
+                                  onClick={() => openCreateModal(group.id)}
+                                >
+                                  <Plus size={11} />
+                                  <span>{lang === "zh" ? "添加或拖入服务器" : "Add or drop a server"}</span>
+                                </button>
+                              ) : (
+                                <AnimatePresence initial={false} mode="popLayout">
+                                  {groupSessions.map(renderSessionCard)}
+                                </AnimatePresence>
+                              )}
+                            </div>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+                    </motion.div>
+                  );
+                })}
+
+                {ungroupedSessions.length > 0 && (
+                  groups.length > 0 ? (() => {
+                    const canDropUngroup = Boolean(draggingSession && draggingSession.groupId);
+                    const isUngroupDropTarget = canDropUngroup && dropTargetGroupId === "__ungrouped";
+                    return (
+                      <motion.div
+                        layout="position"
+                        animate={isUngroupDropTarget ? { scale: 1.016 } : { scale: 1 }}
+                        transition={{
+                          layout: { type: "spring", stiffness: 420, damping: 32 },
+                          scale: { type: "spring", stiffness: 520, damping: 22 },
+                        }}
+                        className={`env-rack-group is-ungrouped ${isUngroupDropTarget ? "is-drop-target" : ""}`}
+                        onDragOver={(e) => {
+                          if (!canDropUngroup) return;
+                          e.preventDefault();
+                          e.dataTransfer.dropEffect = "move";
+                          if (dropTargetGroupId !== "__ungrouped") {
+                            setDropTargetGroupId("__ungrouped");
+                            scheduleAutoExpandGroup("__ungrouped");
+                          }
+                        }}
+                        onDragLeave={(e) => {
+                          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                            if (dropTargetGroupId === "__ungrouped") setDropTargetGroupId(null);
+                          }
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          const sid = e.dataTransfer.getData("text/x-ssh-mcp-session") || draggingSessionId;
+                          if (sid) void handleDropSessionToGroup(sid, null);
+                        }}
+                      >
+                        <div
+                          className="env-rack-header"
+                          onClick={() =>
+                            setCollapsedGroups(prev => ({ ...prev, __ungrouped: !prev.__ungrouped }))
+                          }
+                        >
+                          <span className="env-rack-chevron">
+                            {collapsedGroups.__ungrouped ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
+                          </span>
+                          <strong className="env-rack-name is-muted">{t("ungroupedTitle")}</strong>
+                          <span className="env-rack-count">{ungroupedSessions.length}</span>
+                        </div>
+                        <AnimatePresence initial={false}>
+                          {isUngroupDropTarget && (
+                            <motion.div
+                              key="ungroup-banner"
+                              initial={{ opacity: 0, height: 0, scaleY: 0.7 }}
+                              animate={{ opacity: 1, height: "auto", scaleY: 1 }}
+                              exit={{ opacity: 0, height: 0, scaleY: 0.7 }}
+                              transition={{ type: "spring", stiffness: 480, damping: 28 }}
+                              style={{ overflow: "hidden", transformOrigin: "top center" }}
+                            >
+                              <div className="env-rack-drop-banner is-ungrouped">
+                                {lang === "zh" ? "松手移出环境（变为未分组）" : "Drop to remove from group"}
+                              </div>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+                        <AnimatePresence initial={false}>
+                          {!collapsedGroups.__ungrouped && (
+                            <motion.div
+                              key="ungroup-body"
+                              initial={{ opacity: 0, height: 0 }}
+                              animate={{ opacity: 1, height: "auto" }}
+                              exit={{ opacity: 0, height: 0 }}
+                              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                              style={{ overflow: "hidden" }}
+                            >
+                              <div className="env-rack-body">
+                                <AnimatePresence initial={false} mode="popLayout">
+                                  {ungroupedSessions.map(renderSessionCard)}
+                                </AnimatePresence>
+                              </div>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+                      </motion.div>
+                    );
+                  })() : (
+                    <>
+                      <AnimatePresence initial={false} mode="popLayout">
+                        {ungroupedSessions.map(renderSessionCard)}
+                      </AnimatePresence>
+                      <button
+                        type="button"
+                        className="env-discover-hint"
+                        onClick={() => openCreateGroupModal(selectedSessionId || undefined)}
+                      >
+                        <FolderPlus size={12} />
+                        <span>
+                          {lang === "zh" ? "按环境分组管理服务器与共享笔记" : "Group servers into an environment"}
+                        </span>
+                      </button>
+                    </>
+                  )
+                )}
+
+                <AnimatePresence>
+                  {ungroupedSessions.length === 0 && Boolean(draggingSession?.groupId) && (
+                    <motion.div
+                      key="ungroup-dropzone"
+                      layout
+                      initial={{ opacity: 0, y: 10, scaleX: 0.84, scaleY: 1.18 }}
+                      animate={{
+                        opacity: 1,
+                        y: 0,
+                        scaleX: dropTargetGroupId === "__ungrouped" ? 1.03 : 1,
+                        scaleY: dropTargetGroupId === "__ungrouped" ? 1.04 : 1,
+                      }}
+                      exit={{ opacity: 0, y: 8, scale: 0.88, transition: { duration: 0.16 } }}
+                      transition={{ type: "spring", stiffness: 460, damping: 24 }}
+                      className={`env-ungroup-dropzone ${dropTargetGroupId === "__ungrouped" ? "is-active" : ""}`}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = "move";
+                        if (dropTargetGroupId !== "__ungrouped") setDropTargetGroupId("__ungrouped");
+                      }}
+                      onDragLeave={(e) => {
+                        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                          if (dropTargetGroupId === "__ungrouped") setDropTargetGroupId(null);
+                        }
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const sid = e.dataTransfer.getData("text/x-ssh-mcp-session") || draggingSessionId;
+                        if (sid) void handleDropSessionToGroup(sid, null);
+                      }}
+                    >
+                      {lang === "zh" ? "拖到此处移出环境（变为未分组）" : "Drop here to move to Ungrouped"}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </>
+            );
+          })()}
+          </LayoutGroup>
 
           </div>
         </div>
@@ -987,7 +1565,7 @@ export default function App() {
 
       {/* Main Panel */}
       <div className="workspace-panel">
-        {!selectedSessionId ? (
+        {!selectedSessionId && !(activeTab === "environment" && focusedGroupId) ? (
           <div className="workspace-empty">
             <div className="workspace-empty-copy">
               <span className="workspace-kicker">AI OPERATIONS BRIDGE</span>
@@ -996,15 +1574,23 @@ export default function App() {
                 ? "SSH-MCP 把 Agent、真实 PTY 与人工控制放在同一个可观察工作区。连接服务器后，AI 与你看到的是同一块终端。"
                 : "SSH-MCP brings agents, a real PTY, and human control into one observable workspace. You and the AI see the same terminal."}</p>
               <div className="workspace-empty-actions">
-                <button className="workspace-primary-action" onClick={openCreateModal}><Plus size={17} />{t("connectNewSession")}</button>
-                <span><i />{lang === "zh" ? "本地优先 · APP 授权 · 随时接管" : "Local-first · App-gated · Human takeover"}</span>
+                <button className="workspace-primary-action" onClick={() => openCreateModal()}><Plus size={17} />{t("connectNewSession")}</button>
+                <button
+                  type="button"
+                  className="shadcn-btn shadcn-btn-outline"
+                  style={{ height: "46px", padding: "0 16px", borderRadius: "10px", gap: "8px", fontSize: "13px" }}
+                  onClick={() => openCreateGroupModal()}
+                >
+                  <FolderPlus size={16} />
+                  {t("newGroup")}
+                </button>
               </div>
             </div>
             <div className="workspace-flow-card" aria-label={lang === "zh" ? "连接流程" : "Connection flow"}>
               <header><span>CONTROL PATH</span><em>LOCAL</em></header>
               <div><i>01</i><span><strong>AI CLIENT</strong><small>Claude · Codex · Cursor</small></span><b>CONFIG</b></div>
               <div><i>02</i><span><strong>DESKTOP GATE</strong><small>{lang === "zh" ? "由你决定是否授权" : "You control authorization"}</small></span><b>MCP</b></div>
-              <div><i>03</i><span><strong>SHARED PTY</strong><small>{lang === "zh" ? "AI 与人工共享终端" : "One terminal, shared control"}</small></span><b>SSH</b></div>
+              <div><i>03</i><span><strong>SHARED PTY &amp; ENV</strong><small>{lang === "zh" ? "人机共享终端与环境拓扑档案" : "Shared terminal & environment dossiers"}</small></span><b>SSH</b></div>
               <footer><ShieldCheck size={15} />{lang === "zh" ? "关闭 APP 即关闭全部能力" : "Close the App to stop every process"}</footer>
             </div>
           </div>
@@ -1013,8 +1599,13 @@ export default function App() {
             <div className="monitor-bezel">
               <SelectedSessionView
                 session={sessions.find((s) => s.id === selectedSessionId) ?? null}
+                group={
+                  groups.find((g) => g.id === (sessions.find((s) => s.id === selectedSessionId)?.groupId || focusedGroupId)) ?? null
+                }
                 lang={lang}
+                activeTab={activeTab}
                 onEdit={openEditModal}
+                onOpenEnvironment={() => setActiveTab("environment")}
               />
               <div className="monitor-screen-well">
                 <div 
@@ -1023,7 +1614,7 @@ export default function App() {
                 >
               <div style={{ width: secondaryPane ? `${splitWidth}%` : "100%", height: "100%", overflow: "hidden", display: "flex", flexDirection: "column" }}>
                 <div style={{ display: "flex", flexDirection: "column", height: "100%", width: "100%", overflow: "hidden", position: "relative" }}>
-                  <div style={{ display: activeTab === "terminal" ? "flex" : "none", flex: 1, height: "100%", width: "100%", overflow: "hidden", flexDirection: "column" }}>
+                  <div style={{ display: activeTab === "terminal" && selectedSessionId ? "flex" : "none", flex: 1, height: "100%", width: "100%", overflow: "hidden", flexDirection: "column" }}>
                     {effectiveActiveShellId ? (
                       <Suspense fallback={<div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", color: "hsl(var(--muted-foreground))", fontSize: "12px" }}>{lang === "zh" ? "正在加载终端模块..." : "Loading terminal..."}</div>}>
                         <TerminalPanel
@@ -1136,6 +1727,26 @@ export default function App() {
                           </div>
                         </div>
                       )}
+                    </div>
+                  )}
+                  {activeTab === "environment" && (
+                    <div style={{ display: "flex", flex: 1, height: "100%", width: "100%", overflow: "hidden" }}>
+                      <Suspense fallback={<div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", color: "hsl(var(--muted-foreground))", fontSize: "12px" }}>{lang === "zh" ? "正在加载环境档案..." : "Loading environment dossier..."}</div>}>
+                        <EnvironmentView
+                          session={sessions.find((s) => s.id === selectedSessionId) ?? null}
+                          sessions={sessions}
+                          groups={groups}
+                          focusedGroupId={focusedGroupId}
+                          lang={lang}
+                          onSelectSession={(sid) => {
+                            setSelectedSessionId(sid);
+                            const nextSess = sessions.find(s => s.id === sid);
+                            if (nextSess?.groupId) setFocusedGroupId(nextSess.groupId);
+                          }}
+                          onOpenCreateGroup={(assignId) => openCreateGroupModal(assignId)}
+                          onDataMutated={() => setRefreshNonce(n => n + 1)}
+                        />
+                      </Suspense>
                     </div>
                   )}
                 </div>
@@ -1385,6 +1996,34 @@ export default function App() {
 
             <div style={{ display: "flex", gap: "12px" }}>
               <div style={{ display: "flex", flexDirection: "column", gap: "6px", flex: 1 }}>
+                <label style={{ fontSize: "12px", color: "hsl(var(--muted-foreground))" }}>{t("envGroupLabel")}</label>
+                <select
+                  value={sessionGroupIdInput}
+                  onChange={e => setSessionGroupIdInput(e.target.value)}
+                  className="shadcn-input"
+                >
+                  <option value="">{lang === "zh" ? "未分组 (Ungrouped)" : "Ungrouped"}</option>
+                  {groups.map(g => (
+                    <option key={g.id} value={g.id}>
+                      [{ENV_LEVEL_META[g.environment].short}] {g.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: "6px", flex: 1 }}>
+                <label style={{ fontSize: "12px", color: "hsl(var(--muted-foreground))" }}>{t("nodeRoleLabel")}</label>
+                <input
+                  type="text"
+                  placeholder={t("nodeRolePlaceholder")}
+                  value={sessionRoleInput}
+                  onChange={e => setSessionRoleInput(e.target.value)}
+                  className="shadcn-input"
+                />
+              </div>
+            </div>
+
+            <div style={{ display: "flex", gap: "12px" }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: "6px", flex: 1 }}>
                 <label style={{ fontSize: "12px", color: "hsl(var(--muted-foreground))" }}>{t("host")} *</label>
                 <input
                   type="text"
@@ -1607,14 +2246,207 @@ export default function App() {
         )}
       </AnimatePresence>
 
+      {/* Create Environment Group Modal */}
+      <AnimatePresence>
+        {showCreateGroupModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            onClick={(e) => { if (e.target === e.currentTarget) setShowCreateGroupModal(false); }}
+            style={{
+              position: "fixed",
+              inset: 0,
+              padding: "16px",
+              background: "rgba(0,0,0,0.75)",
+              backdropFilter: "blur(6px)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: 1050,
+              boxSizing: "border-box",
+            }}
+          >
+            <motion.form
+              onSubmit={handleCreateGroup}
+              className="shadcn-card"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="create-env-group-title"
+              initial={{ opacity: 0, scale: 0.95, y: 16 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 12 }}
+              transition={{ type: "spring", damping: 26, stiffness: 360 }}
+              style={{
+                width: "min(520px, 100%)",
+                maxHeight: "90vh",
+                overflowY: "auto",
+                padding: "22px 24px",
+                display: "flex",
+                flexDirection: "column",
+                gap: "14px",
+                boxShadow: "0 24px 48px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px hsl(var(--border))",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                  <span className="env-workspace-icon" style={{ width: "30px", height: "30px" }}>
+                    <FolderPlus size={15} />
+                  </span>
+                  <h3 id="create-env-group-title" style={{ fontSize: "16px", fontWeight: 600, margin: 0, color: "hsl(var(--foreground))" }}>
+                    {t("newGroup")}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowCreateGroupModal(false)}
+                  className="shadcn-btn shadcn-btn-ghost"
+                  style={{ width: "28px", height: "28px", padding: 0, color: "hsl(var(--muted-foreground))" }}
+                  aria-label={t("cancelBtn")}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              {createGroupError && (
+                <div className="env-error-banner" role="alert">
+                  <span>{createGroupError}</span>
+                </div>
+              )}
+
+              <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                <label className="env-field-label">
+                  {lang === "zh" ? "环境组名称 *" : "Environment Group Name *"}
+                </label>
+                <input
+                  type="text"
+                  required
+                  autoFocus
+                  className="shadcn-input"
+                  placeholder={lang === "zh" ? "例如：电商主站 · 生产集群 / GPU 推理实验环境" : "e.g. Production E-Commerce / GPU Inference Lab"}
+                  value={newGroupName}
+                  onChange={e => setNewGroupName(e.target.value)}
+                />
+              </div>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                <label className="env-field-label">
+                  {lang === "zh" ? "环境等级" : "Environment Tier"}
+                </label>
+                <div className="env-tier-selector">
+                  {ENV_LEVEL_ORDER.map(lvl => (
+                    <button
+                      key={lvl}
+                      type="button"
+                      className={`env-tier-choice is-${lvl} ${newGroupEnv === lvl ? "is-active" : ""}`}
+                      onClick={() => setNewGroupEnv(lvl)}
+                    >
+                      <i />
+                      <span>{lang === "zh" ? ENV_LEVEL_META[lvl].labelZh : ENV_LEVEL_META[lvl].labelEn}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                <label className="env-field-label">
+                  {lang === "zh" ? "一句话摘要（可选）" : "Summary (optional)"}
+                </label>
+                <input
+                  type="text"
+                  className="shadcn-input"
+                  placeholder={lang === "zh" ? "简述这套环境的业务用途与核心组件" : "Brief purpose and core components of this environment"}
+                  value={newGroupSummary}
+                  onChange={e => setNewGroupSummary(e.target.value)}
+                />
+              </div>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                <label className="env-field-label">
+                  {lang === "zh" ? "共享操作注意事项（可选）" : "Shared Operational Guidelines (optional)"}
+                </label>
+                <textarea
+                  rows={3}
+                  className="shadcn-input env-textarea"
+                  placeholder={lang === "zh" ? "例如：变更前备份；重启服务前通知值班..." : "e.g. Back up before schema changes; drain traffic before restart..."}
+                  value={newGroupInstructions}
+                  onChange={e => setNewGroupInstructions(e.target.value)}
+                />
+              </div>
+
+              {sessions.length > 0 && (
+                <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                  <label className="env-field-label">
+                    {lang === "zh" ? "将现有服务器归入此环境（可选）" : "Assign existing servers (optional)"}
+                  </label>
+                  <div className="env-modal-member-list">
+                    {sessions.map(s => {
+                      const checked = newGroupMemberIds.includes(s.id);
+                      return (
+                        <label key={s.id} className={`env-modal-member-item ${checked ? "is-checked" : ""}`}>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={e => {
+                              if (e.target.checked) {
+                                setNewGroupMemberIds(prev => [...prev, s.id]);
+                              } else {
+                                setNewGroupMemberIds(prev => prev.filter(id => id !== s.id));
+                              }
+                            }}
+                          />
+                          <span>
+                            <strong>{s.label}</strong>
+                            <small>{s.username}@{s.host}:{s.port}</small>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "6px" }}>
+                <button
+                  type="button"
+                  onClick={() => setShowCreateGroupModal(false)}
+                  className="shadcn-btn shadcn-btn-outline"
+                  style={{ padding: "8px 16px" }}
+                >
+                  {t("cancelBtn")}
+                </button>
+                <button
+                  type="submit"
+                  className="shadcn-btn shadcn-btn-primary"
+                  disabled={createGroupLoading || !newGroupName.trim()}
+                  style={{ padding: "8px 22px" }}
+                >
+                  {createGroupLoading
+                    ? (lang === "zh" ? "创建中..." : "Creating...")
+                    : (lang === "zh" ? "创建环境组" : "Create Group")}
+                </button>
+              </div>
+            </motion.form>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Command Palette (Ctrl+K) */}
       <AnimatePresence>
         {commandPaletteOpen && (() => {
           const allCommands = [
+            ...groups.map(group => ({
+              id: `group:${group.id}`,
+              label: `${lang === "zh" ? "环境档案" : "Environment"}: ${group.name}`,
+              meta: `${ENV_LEVEL_META[group.environment].short} · ${group.memberCount} ${lang === "zh" ? "节点" : "nodes"}`,
+              icon: <Layers size={14} style={{ color: "hsl(var(--primary))" }} />,
+              run: () => openGroupDossier(group),
+            })),
             ...sessions.map(sess => ({
               id: `session:${sess.id}`,
               label: sess.label,
-              meta: `${sess.username}@${sess.host}:${sess.port}`,
+              meta: `${sess.groupName ? `[${sess.groupName}] ` : ""}${sess.username}@${sess.host}:${sess.port}`,
               icon: <Server size={14} style={{ color: sess.connected ? "#2dd4bf" : "#64748b" }} />,
               run: () => {
                 setSelectedSessionId(sess.id);
@@ -1644,6 +2476,13 @@ export default function App() {
                 run: () => setActiveTab("monitor"),
               },
               {
+                id: "view:environment",
+                label: t("tabEnvironment"),
+                meta: lang === "zh" ? "切换视图" : "Switch view",
+                icon: <Layers size={14} />,
+                run: () => setActiveTab("environment"),
+              },
+              {
                 id: "action:new-shell",
                 label: t("terminalNewTab"),
                 meta: lang === "zh" ? "当前会话" : "Current session",
@@ -1654,6 +2493,13 @@ export default function App() {
                 },
               },
             ] : []),
+            {
+              id: "action:new-group",
+              label: t("newGroup"),
+              meta: lang === "zh" ? "环境分组" : "Environment",
+              icon: <FolderPlus size={14} />,
+              run: () => openCreateGroupModal(selectedSessionId || undefined),
+            },
             {
               id: "action:new-session",
               label: t("connectNewSession"),
@@ -1766,24 +2612,58 @@ export default function App() {
         })()}
       </AnimatePresence>
       </div>
-    </>
+    </MotionConfig>
   );
 }
 
 interface SelectedSessionViewProps {
   session: SshSession | null;
+  group: EnvironmentGroup | null;
   lang: Language;
+  activeTab: "terminal" | "sftp" | "monitor" | "environment";
   onEdit: (session: SshSession) => void;
+  onOpenEnvironment: () => void;
 }
 
-function SelectedSessionView({ session, lang, onEdit }: SelectedSessionViewProps) {
+function SelectedSessionView({ session, group, lang, activeTab, onEdit, onOpenEnvironment }: SelectedSessionViewProps) {
   const t = (key: keyof typeof translations["en"]): string => {
     return translations[lang][key] || translations["en"][key] || "";
   };
 
+  if (!session && !group) return null;
+
+  if (!session && group) {
+    const tierMeta = ENV_LEVEL_META[group.environment] || ENV_LEVEL_META.custom;
+    return (
+      <div className="session-context-bar" style={{
+        padding: "0 16px",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: "16px",
+      }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "10px", flex: 1, minWidth: 0 }}>
+          <span className={`env-tier-pill is-${group.environment}`}>
+            <i />
+            {tierMeta.short}
+          </span>
+          <span className="context-session-name" style={{ flexShrink: 0 }}>
+            {group.name}
+          </span>
+          <div className="context-divider" />
+          <span style={{ fontSize: "12px", color: "hsl(var(--muted-foreground))", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {group.summary || (lang === "zh" ? "环境分组档案视图" : "Environment group dossier")}
+          </span>
+        </div>
+        <div className="monitor-bezel-sensor" aria-hidden="true"><span /></div>
+      </div>
+    );
+  }
+
   if (!session) return null;
 
   const authLabel = session.authType === "privateKey" ? t("authPrivateKeySaved") : t("authPasswordSaved");
+  const tierMeta = group ? (ENV_LEVEL_META[group.environment] || ENV_LEVEL_META.custom) : null;
 
   return (
     <div className="session-context-bar" style={{
@@ -1794,7 +2674,7 @@ function SelectedSessionView({ session, lang, onEdit }: SelectedSessionViewProps
       gap: "16px",
     }}>
       {/* Session Title & Connection Info */}
-      <div style={{ display: "flex", alignItems: "center", gap: "12px", flex: 1, minWidth: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "10px", flex: 1, minWidth: 0 }}>
         {/* Status LED Lens */}
         <div className={`context-status ${session.connected ? "is-online" : ""}`}><i /></div>
         
@@ -1802,6 +2682,23 @@ function SelectedSessionView({ session, lang, onEdit }: SelectedSessionViewProps
         <span className="context-session-name" style={{ flexShrink: 0 }}>
           {session.label}{!session.connected && (lang === "zh" ? " (未连接)" : " (Disconnected)")}
         </span>
+
+        {/* Clickable Environment Group Badge */}
+        <button
+          type="button"
+          className={`bezel-env-chip ${group ? `is-${group.environment}` : "is-ungrouped"} ${activeTab === "environment" ? "is-active" : ""}`}
+          onClick={onOpenEnvironment}
+          title={group
+            ? `${group.name}${group.instructions ? ` — ${group.instructions}` : ""}`
+            : (lang === "zh" ? "点击归入环境组或编辑节点笔记" : "Click to assign environment group or edit node dossier")}
+        >
+          <i />
+          <span>{group && tierMeta ? `${tierMeta.short} · ${group.name}` : (lang === "zh" ? "未分组" : "Ungrouped")}</span>
+        </button>
+
+        {session.role && (
+          <span className="session-role-badge is-bezel">{session.role}</span>
+        )}
         
         <div className="context-divider" />
 
@@ -1817,8 +2714,20 @@ function SelectedSessionView({ session, lang, onEdit }: SelectedSessionViewProps
         <span />
       </div>
 
-      {/* Tactile Bezel Button */}
+      {/* Tactile Bezel Buttons */}
       <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
+        <button
+          onClick={onOpenEnvironment}
+          className={`context-action ${activeTab === "environment" ? "is-active" : ""}`}
+          style={{
+            padding: '0 10px',
+            fontSize: '12px',
+            height: '30px',
+          }}
+        >
+          <Layers size={12} />
+          {t("tabEnvironment")}
+        </button>
         <button
           onClick={() => onEdit(session)}
           className="context-action"

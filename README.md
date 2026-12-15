@@ -72,6 +72,7 @@ There is no separate hidden execution channel. Commands entered by an agent appe
 
 ### Desktop operations workspace
 
+- Environment groups & node dossiers (group servers by environment tier such as `prod` / `staging` / `dev`, share architecture notes, operational guidelines, metadata, and sibling topology with equal human-AI collaboration)
 - SSH profiles and reconnectable sessions
 - Interactive terminal with live PTY streaming
 - SFTP file browser and editor
@@ -131,18 +132,22 @@ Keep SSH-MCP Desktop open and turn on **MCP access**. Restart the AI client afte
 
 ## MCP capabilities
 
-The current Bridge exposes 24 tools while MCP access is enabled.
+The current Bridge exposes 31 tools while MCP access is enabled.
 
 | Group | Tools | Purpose |
 |---|---|---|
 | Sessions | `ssh_connect`, `ssh_disconnect`, `ssh_sessions`, `ssh_web_start` | Create, reconnect, inspect, disconnect, or open the local workspace |
+| Environments & Context | `ssh_groups`, `ssh_group_get`, `ssh_group_create`, `ssh_group_update`, `ssh_group_delete`, `ssh_session_context_get`, `ssh_session_context_update` | Organize servers into environment groups and collaboratively manage shared topology, operational guidelines, notes, and node roles |
 | Shared shell | `ssh_shell`, `ssh_shell_write`, `ssh_shell_read`, `ssh_shell_resize`, `ssh_shell_close`, `ssh_shell_list` | Operate long-lived interactive PTY sessions |
 | Files | `ssh_file_read`, `ssh_file_write`, `ssh_file_upload`, `ssh_file_download`, `ssh_file_list`, `ssh_file_delete`, `ssh_file_rename`, `ssh_file_mkdir`, `ssh_file_chmod`, `ssh_file_stat` | Manage remote files and stream binary files in either direction through SFTP |
 | Monitoring & Diagnostics | `ssh_sysinfo`, `ssh_processes`, `ssh_disk_usage`, `ssh_proc_info` | Inspect remote OS, storage, and in-depth process diagnostics (cmdline, exe, cwd, systemd unit to prevent accidental termination) |
 
-MCP resources provide active session state, active shell state, and rendered shell output:
+MCP resources provide active session state, environment groups, effective node context, active shell state, and rendered shell output:
 
 - `mcp://ssh/sessions`
+- `mcp://ssh/groups`
+- `mcp://ssh/group/{groupId}`
+- `mcp://ssh/session/{sessionId}/context`
 - `mcp://ssh/shells`
 - `mcp://ssh/shell/{shellId}/output`
 
@@ -217,7 +222,7 @@ ui/src/                  # React Desktop renderer
 
 ## Releases
 
-A tag such as `v2.5.23` must match the version in `package.json`. The Desktop Release workflow validates the version, runs type checks and tests, builds the Windows NSIS installer, and publishes the installer, block map, and `latest.yml` required by the in-app updater.
+A tag such as `v2.6.0` must match the version in `package.json`. The Desktop Release workflow validates the version, runs type checks and tests, builds the Windows NSIS installer, and publishes the installer, block map, and `latest.yml` required by the in-app updater.
 
 ## Contributing and security
 

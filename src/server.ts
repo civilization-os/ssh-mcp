@@ -6,7 +6,23 @@ import { fileURLToPath } from "url";
 import sirv from "sirv";
 import { WebSocketServer, WebSocket, createWebSocketStream } from "ws";
 import type { SFTPWrapper } from "ssh2";
-import { listSessions, disconnectSession, deleteSession, resolveClient, setGlobalProxyConfig, listKnownHosts, removeKnownHost, createProxySocket } from "./session.js";
+import {
+  listSessions,
+  disconnectSession,
+  deleteSession,
+  resolveClient,
+  setGlobalProxyConfig,
+  listKnownHosts,
+  removeKnownHost,
+  createProxySocket,
+  listGroupsWithMembers,
+  getGroupWithMembers,
+  deleteGroupAndUnassignSessions,
+  assignGroupMembers,
+  getSessionEffectiveContext,
+  updateSessionContext,
+} from "./session.js";
+import { createGroup, updateGroup } from "./groups.js";
 import {
   attachWsToShell,
   detachWsFromShell,
@@ -130,7 +146,7 @@ function sanitizeUploadFilename(rawFilename: string | undefined): string {
   return base;
 }
 
-let SERVER_VERSION = "2.5.23";
+let SERVER_VERSION = "2.6.0";
 try {
   const pkgPath = path.join(__dirname, "..", "package.json");
   const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8"));
@@ -329,15 +345,18 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
       };
 
       const onSessionsChanged = () => sendEvent("sessions_changed", {});
+      const onGroupsChanged = () => sendEvent("groups_changed", {});
       const onShellsChanged = () => sendEvent("shells_changed", {});
       const onSftpChanged = (data: any) => sendEvent("sftp_changed", data);
 
       globalEvents.on("sessions_changed", onSessionsChanged);
+      globalEvents.on("groups_changed", onGroupsChanged);
       globalEvents.on("shells_changed", onShellsChanged);
       globalEvents.on("sftp_changed", onSftpChanged);
 
       req.on("close", () => {
         globalEvents.off("sessions_changed", onSessionsChanged);
+        globalEvents.off("groups_changed", onGroupsChanged);
         globalEvents.off("shells_changed", onShellsChanged);
         globalEvents.off("sftp_changed", onSftpChanged);
       });
@@ -420,6 +439,119 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
       return;
     }
 
+    // ======== Environment Groups & Session Context REST Routes ========
+    if (url.pathname === "/api/groups" && req.method === "GET") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(listGroupsWithMembers()));
+      return;
+    }
+
+    if (url.pathname === "/api/groups" && req.method === "POST") {
+      try {
+        const payload = await readJsonBody<any>(req, 256 * 1024);
+        const created = createGroup(payload, "human");
+        const memberIds = Array.isArray(payload.memberSessionIds)
+          ? payload.memberSessionIds
+          : Array.isArray(payload.sessionIds)
+            ? payload.sessionIds
+            : undefined;
+        if (memberIds && memberIds.length > 0) {
+          assignGroupMembers(created.id, { memberSessionIds: memberIds });
+        }
+        res.writeHead(201, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(getGroupWithMembers(created.id) ?? created));
+      } catch (err: any) {
+        const status = err instanceof RequestBodyError ? err.statusCode : 400;
+        res.writeHead(status, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: err.message }));
+      }
+      return;
+    }
+
+    const groupItemMatch = url.pathname.match(/^\/api\/groups\/([^\/]+)$/);
+    if (groupItemMatch && req.method === "GET") {
+      const groupId = decodeURIComponent(groupItemMatch[1]);
+      const group = getGroupWithMembers(groupId);
+      if (!group) {
+        res.writeHead(404, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: `Environment group '${groupId}' not found` }));
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(group));
+      return;
+    }
+
+    if (groupItemMatch && req.method === "PUT") {
+      const groupId = decodeURIComponent(groupItemMatch[1]);
+      try {
+        const payload = await readJsonBody<any>(req, 256 * 1024);
+        updateGroup(groupId, payload, "human");
+        if (
+          Array.isArray(payload.memberSessionIds) ||
+          Array.isArray(payload.addSessionIds) ||
+          Array.isArray(payload.removeSessionIds)
+        ) {
+          assignGroupMembers(groupId, {
+            memberSessionIds: payload.memberSessionIds,
+            addSessionIds: payload.addSessionIds,
+            removeSessionIds: payload.removeSessionIds,
+          });
+        }
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(getGroupWithMembers(groupId)));
+      } catch (err: any) {
+        const isNotFound = typeof err?.message === "string" && err.message.includes("not found");
+        const status = err instanceof RequestBodyError ? err.statusCode : (isNotFound ? 404 : 400);
+        res.writeHead(status, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: err.message }));
+      }
+      return;
+    }
+
+    if (groupItemMatch && req.method === "DELETE") {
+      const groupId = decodeURIComponent(groupItemMatch[1]);
+      const deleted = deleteGroupAndUnassignSessions(groupId);
+      if (!deleted) {
+        res.writeHead(404, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: `Environment group '${groupId}' not found` }));
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ success: true, groupId }));
+      return;
+    }
+
+    const sessionContextMatch = url.pathname.match(/^\/api\/sessions\/([^\/]+)\/context$/);
+    if (sessionContextMatch && req.method === "GET") {
+      const sessionId = decodeURIComponent(sessionContextMatch[1]);
+      try {
+        const ctx = getSessionEffectiveContext(sessionId);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(ctx));
+      } catch (err: any) {
+        res.writeHead(404, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: err.message }));
+      }
+      return;
+    }
+
+    if (sessionContextMatch && req.method === "PUT") {
+      const sessionId = decodeURIComponent(sessionContextMatch[1]);
+      try {
+        const payload = await readJsonBody<any>(req, 256 * 1024);
+        const updated = updateSessionContext(sessionId, payload, "human");
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(updated));
+      } catch (err: any) {
+        const isNotFound = typeof err?.message === "string" && err.message.includes("not found");
+        const status = err instanceof RequestBodyError ? err.statusCode : (isNotFound ? 404 : 400);
+        res.writeHead(status, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: err.message }));
+      }
+      return;
+    }
+
     if (url.pathname === "/api/sessions" && req.method === "GET") {
       const sessions = listSessions();
       res.writeHead(200, { "Content-Type": "application/json" });
@@ -431,7 +563,14 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
       try {
         const creds = await readJsonBody<any>(req, 256 * 1024);
         const { createSession } = await import("./session.js");
-        const session = await createSession(creds, creds.name);
+        const profileOptions = (creds.groupId !== undefined || creds.role !== undefined || creds.context !== undefined)
+          ? {
+              groupId: creds.groupId,
+              context: creds.context ?? (creds.role !== undefined ? { role: creds.role } : undefined),
+              actor: "human" as const,
+            }
+          : undefined;
+        const session = await createSession(creds, creds.name, profileOptions);
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({
           id: session.id,
@@ -441,6 +580,8 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
           username: session.username,
           proxyEnabled: session.proxyEnabled,
           proxyUrl: session.proxyUrl,
+          groupId: session.groupId,
+          context: session.context,
         }));
       } catch (err: any) {
         const status = err instanceof RequestBodyError ? err.statusCode : 400;
@@ -457,7 +598,14 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
       try {
         const creds = await readJsonBody<any>(req, 256 * 1024);
         const { updateSession } = await import("./session.js");
-        const session = await updateSession(sessionId, creds, creds.name);
+        const profileOptions = (creds.groupId !== undefined || creds.role !== undefined || creds.context !== undefined)
+          ? {
+              groupId: creds.groupId,
+              context: creds.context ?? (creds.role !== undefined ? { role: creds.role } : undefined),
+              actor: "human" as const,
+            }
+          : undefined;
+        const session = await updateSession(sessionId, creds, creds.name, profileOptions);
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({
           id: session.id,
@@ -467,6 +615,8 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
           username: session.username,
           proxyEnabled: session.proxyEnabled,
           proxyUrl: session.proxyUrl,
+          groupId: session.groupId,
+          context: session.context,
         }));
       } catch (err: any) {
         const status = err instanceof RequestBodyError ? err.statusCode : 400;

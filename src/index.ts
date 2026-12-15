@@ -30,9 +30,9 @@ function readPackageVersion(): string {
     const __dirname = path.dirname(fileURLToPath(import.meta.url));
     const pkgPath = path.join(__dirname, "..", "package.json");
     const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8")) as { version?: string };
-    return pkg.version || "2.5.23";
+    return pkg.version || "2.6.0";
   } catch {
-    return "2.5.23";
+    return "2.6.0";
   }
 }
 
@@ -61,6 +61,18 @@ server.setRequestHandler(ListResourceTemplatesRequestSchema, async () => {
   }
   return {
     resourceTemplates: [
+      {
+        uriTemplate: "mcp://ssh/group/{groupId}",
+        name: "Environment Group Dossier",
+        description: "Shared environment profile, operational instructions, notes, metadata, and member servers for an environment group",
+        mimeType: "application/json",
+      },
+      {
+        uriTemplate: "mcp://ssh/session/{sessionId}/context",
+        name: "Effective Session Context",
+        description: "Combined parent environment group dossier, node-specific notes/metadata, and sibling servers for a session",
+        mimeType: "application/json",
+      },
       {
         uriTemplate: "mcp://ssh/shell/{shellId}/output",
         name: "Interactive Shell Output Stream",
@@ -155,12 +167,18 @@ const authFields = {
 const TOOL_CATALOG = [
     {
       name: "ssh_connect",
-      description: "Create a persistent SSH session or reconnect to an existing one. To reconnect seamlessly, simply pass ONLY the 'sessionId' (credentials will be automatically restored from the saved session). Returns a sessionId that can be reused by other tools.",
+      description: "Create a persistent SSH session or reconnect to an existing one. To reconnect seamlessly, pass ONLY 'sessionId' (credentials are restored automatically). Optionally assign the session to an environment group and set its node role/context.",
       inputSchema: {
         type: "object",
         properties: {
           name: { type: "string", description: "Optional label for the session" },
           sessionId: { type: "string", description: "Optional session ID to reconnect an existing session directly. If provided, host and credentials are not needed." },
+          groupId: { type: "string", description: "Optional environment group ID to associate this server with" },
+          role: { type: "string", description: "Optional node role inside the environment (e.g. gateway, app-01, db-primary)" },
+          summary: { type: "string", description: "Optional short one-line summary of this server" },
+          notes: { type: "string", description: "Optional Markdown notes for this server (do not store plaintext secrets/passwords)" },
+          tags: { type: "array", items: { type: "string" }, description: "Optional tags for this server" },
+          metadata: { type: "object", additionalProperties: { type: "string" }, description: "Optional key-value facts for this server (e.g. appDir, service)" },
           ...authFields,
         },
       },
@@ -178,8 +196,106 @@ const TOOL_CATALOG = [
     },
     {
       name: "ssh_sessions",
-      description: "List all active SSH sessions.",
+      description: "List all SSH sessions along with their environment group, role, connection state, and summary.",
       inputSchema: { type: "object", properties: {} },
+    },
+    {
+      name: "ssh_groups",
+      description: "List all environment groups with their environment level (prod/staging/dev/test/local/custom), summary, shared instructions/notes indicators, and member server summaries.",
+      inputSchema: { type: "object", properties: {} },
+    },
+    {
+      name: "ssh_group_get",
+      description: "Get the complete dossier for an environment group, including shared instructions, architecture/ops notes, metadata, tags, and all member servers.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          groupId: { type: "string", description: "Environment group ID" },
+        },
+        required: ["groupId"],
+      },
+    },
+    {
+      name: "ssh_group_create",
+      description: "Create a new environment group to organize related servers and share environment-level context (architecture notes, operational instructions, metadata, tags). Synchronized live with the Desktop UI. Do not store plaintext passwords or private keys in notes/metadata.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          name: { type: "string", description: "Environment group name (e.g. 'Production E-Commerce', 'GPU Inference Lab')" },
+          environment: { type: "string", enum: ["prod", "staging", "dev", "test", "local", "custom"], description: "Environment tier (default: custom)" },
+          summary: { type: "string", description: "Short one-line description of this environment" },
+          instructions: { type: "string", description: "Shared operational guidelines, guardrails, or runbook reminders for this environment" },
+          notes: { type: "string", description: "Shared Markdown architecture, topology, deployment, or troubleshooting notes" },
+          tags: { type: "array", items: { type: "string" }, description: "Tags characterizing this environment" },
+          metadata: { type: "object", additionalProperties: { type: "string" }, description: "Shared key-value facts (e.g. domain, deployDir, k8sNamespace)" },
+          sessionIds: { type: "array", items: { type: "string" }, description: "Optional list of existing session IDs to assign to this group immediately" },
+        },
+        required: ["name"],
+      },
+    },
+    {
+      name: "ssh_group_update",
+      description: "Update an environment group's profile, shared instructions, notes (replace or appendNotes), metadata, tags, or server membership. Changes sync live with the Desktop UI.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          groupId: { type: "string", description: "Environment group ID to update" },
+          name: { type: "string", description: "Updated group name" },
+          environment: { type: "string", enum: ["prod", "staging", "dev", "test", "local", "custom"], description: "Updated environment tier" },
+          summary: { type: ["string", "null"], description: "Updated short summary (null to clear)" },
+          instructions: { type: ["string", "null"], description: "Updated operational guidelines (null to clear)" },
+          notes: { type: ["string", "null"], description: "Replace shared Markdown notes (null to clear)" },
+          appendNotes: { type: "string", description: "Append a new Markdown note section to existing notes without overwriting" },
+          tags: { type: ["array", "null"], items: { type: "string" }, description: "Replace tags (null to clear)" },
+          metadata: { type: ["object", "null"], additionalProperties: { type: ["string", "null"] }, description: "Key-value metadata updates (set a key's value to null to remove it; pass null to clear all)" },
+          replaceMetadata: { type: "boolean", description: "If true, replace entire metadata map instead of merging (default: false)" },
+          memberSessionIds: { type: "array", items: { type: "string" }, description: "Replace exact member list of this group" },
+          addSessionIds: { type: "array", items: { type: "string" }, description: "Add these session IDs to this group" },
+          removeSessionIds: { type: "array", items: { type: "string" }, description: "Remove these session IDs from this group (moves them to ungrouped)" },
+        },
+        required: ["groupId"],
+      },
+    },
+    {
+      name: "ssh_group_delete",
+      description: "Delete an environment group. Member SSH sessions are safely moved to ungrouped and are NOT disconnected or deleted.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          groupId: { type: "string", description: "Environment group ID to delete" },
+        },
+        required: ["groupId"],
+      },
+    },
+    {
+      name: "ssh_session_context_get",
+      description: "Get the full effective context for a session: its own node dossier (role, summary, notes, metadata, tags), its parent environment group dossier, merged metadata, and sibling servers in the same environment.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          sessionId: { type: "string", description: "SSH session ID" },
+        },
+        required: ["sessionId"],
+      },
+    },
+    {
+      name: "ssh_session_context_update",
+      description: "Update a session's environment group assignment (groupId) and node-specific context (role, summary, notes/appendNotes, metadata, tags) without reconnecting SSH. Syncs live with the Desktop UI.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          sessionId: { type: "string", description: "SSH session ID" },
+          groupId: { type: ["string", "null"], description: "Assign to an environment group ID, or pass null/empty string to ungroup" },
+          role: { type: ["string", "null"], description: "Node role in the environment (e.g. gateway, db-primary, worker; null to clear)" },
+          summary: { type: ["string", "null"], description: "Short one-line node summary (null to clear)" },
+          notes: { type: ["string", "null"], description: "Replace node-specific Markdown notes (null to clear)" },
+          appendNotes: { type: "string", description: "Append a note block to existing node notes" },
+          tags: { type: ["array", "null"], items: { type: "string" }, description: "Replace node tags (null to clear)" },
+          metadata: { type: ["object", "null"], additionalProperties: { type: ["string", "null"] }, description: "Key-value metadata updates (set key value to null to remove; null clears all)" },
+          replaceMetadata: { type: "boolean", description: "If true, replace entire node metadata map instead of merging (default: false)" },
+        },
+        required: ["sessionId"],
+      },
     },
     {
       name: "ssh_web_start",

@@ -26,6 +26,33 @@ describe("MCP handlers", () => {
       createSession: vi.fn(),
       disconnectSession: vi.fn(),
       listSessions: vi.fn(() => [{ id: "sess-1", label: "prod", host: "10.0.0.1", port: 22, username: "ops", createdAt: 1000 }]),
+      listGroupsWithMembers: vi.fn(() => [
+        {
+          id: "grp-1",
+          name: "Prod Cluster",
+          environment: "prod",
+          createdAt: 1000,
+          updatedAt: 1000,
+          updatedBy: "human",
+          memberCount: 1,
+          onlineCount: 1,
+          members: [{ id: "sess-1", label: "prod", host: "10.0.0.1", port: 22, username: "ops", connected: true, role: "app" }],
+        },
+      ]),
+      getGroupWithMembers: vi.fn((gid: string) =>
+        gid === "grp-1"
+          ? { id: "grp-1", name: "Prod Cluster", environment: "prod", memberCount: 1, onlineCount: 1, members: [] }
+          : undefined
+      ),
+      getSessionEffectiveContext: vi.fn((sid: string) => ({
+        session: { id: sid, label: "prod", host: "10.0.0.1", port: 22, username: "ops", connected: true, groupId: "grp-1", context: { role: "app" } },
+        group: { id: "grp-1", name: "Prod Cluster", environment: "prod" },
+        siblings: [],
+        mergedMetadata: { region: "cn-east" },
+      })),
+      updateSessionContext: vi.fn(),
+      assignGroupMembers: vi.fn(),
+      deleteGroupAndUnassignSessions: vi.fn(),
       reconnectSessionById: vi.fn(),
     }));
     vi.doMock("./shell.js", () => ({
@@ -44,12 +71,24 @@ describe("MCP handlers", () => {
     const listed = await handleMcpListResources();
     expect(listed.resources.map((r) => r.uri)).toEqual([
       "mcp://ssh/sessions",
+      "mcp://ssh/groups",
       "mcp://ssh/shells",
+      "mcp://ssh/group/grp-1",
+      "mcp://ssh/session/sess-1/context",
       "mcp://ssh/shell/sh-1/output",
     ]);
 
     const sessionsRes = await handleMcpReadResource("mcp://ssh/sessions");
     expect(sessionsRes.contents[0].text).toContain("sess-1");
+
+    const groupsRes = await handleMcpReadResource("mcp://ssh/groups");
+    expect(groupsRes.contents[0].text).toContain("Prod Cluster");
+
+    const groupItemRes = await handleMcpReadResource("mcp://ssh/group/grp-1");
+    expect(groupItemRes.contents[0].text).toContain("grp-1");
+
+    const sessionCtxRes = await handleMcpReadResource("mcp://ssh/session/sess-1/context");
+    expect(sessionCtxRes.contents[0].text).toContain("cn-east");
 
     const shellOutRes = await handleMcpReadResource("mcp://ssh/shell/sh-1/output");
     expect(handleShellRead).toHaveBeenCalledWith({ shellId: "sh-1", peek: true });
@@ -107,5 +146,72 @@ describe("MCP handlers", () => {
     const errRes = await handleMcpToolCall("ssh_connect", { host: "example.com" }, 12222);
     expect(errRes.isError).toBe(true);
     expect(errRes.content[0].text).toBe("Error: Host key mismatch");
+  });
+
+  it("supports human-AI peer environment group and session context MCP tools", async () => {
+    const createGroupMock = vi.fn(() => ({
+      id: "grp-ai-1",
+      name: "AI GPU Cluster",
+      environment: "dev",
+      createdAt: 1,
+      updatedAt: 1,
+      updatedBy: "ai",
+    }));
+    const updateGroupMock = vi.fn();
+    const assignGroupMembers = vi.fn(() => ["sess-1"]);
+    const deleteGroupAndUnassignSessions = vi.fn(() => true);
+    const updateSessionContext = vi.fn(() => ({
+      session: { id: "sess-1", label: "gpu-01", host: "10.0.0.9", port: 22, username: "root", connected: true, groupId: "grp-ai-1", context: { role: "gpu-worker" } },
+      group: { id: "grp-ai-1", name: "AI GPU Cluster", environment: "dev" },
+      siblings: [],
+      mergedMetadata: { cuda: "12.4" },
+    }));
+
+    vi.doMock("../groups.js", () => ({
+      createGroup: createGroupMock,
+      updateGroup: updateGroupMock,
+    }));
+    vi.doMock("../session.js", () => ({
+      createSession: vi.fn(),
+      disconnectSession: vi.fn(),
+      listSessions: vi.fn(() => []),
+      listGroupsWithMembers: vi.fn(() => [{ id: "grp-ai-1", name: "AI GPU Cluster", environment: "dev", memberCount: 1, onlineCount: 1, members: [] }]),
+      getGroupWithMembers: vi.fn(() => ({ id: "grp-ai-1", name: "AI GPU Cluster", environment: "dev", memberCount: 1, onlineCount: 1, members: [] })),
+      getSessionEffectiveContext: vi.fn(() => ({ session: { id: "sess-1", context: {} }, group: null, siblings: [], mergedMetadata: {} })),
+      updateSessionContext,
+      assignGroupMembers,
+      deleteGroupAndUnassignSessions,
+      reconnectSessionById: vi.fn(),
+    }));
+
+    const { handleMcpToolCall } = await import("./mcp.js");
+
+    const createdRes = await handleMcpToolCall(
+      "ssh_group_create",
+      { name: "AI GPU Cluster", environment: "dev", sessionIds: ["sess-1"] },
+      12222
+    );
+    expect(createGroupMock).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "AI GPU Cluster", environment: "dev" }),
+      "ai"
+    );
+    expect(assignGroupMembers).toHaveBeenCalledWith("grp-ai-1", { memberSessionIds: ["sess-1"] });
+    expect(createdRes.content[0].text).toContain("AI GPU Cluster");
+
+    const updatedNodeRes = await handleMcpToolCall(
+      "ssh_session_context_update",
+      { sessionId: "sess-1", groupId: "grp-ai-1", role: "gpu-worker" },
+      12222
+    );
+    expect(updateSessionContext).toHaveBeenCalledWith(
+      "sess-1",
+      expect.objectContaining({ groupId: "grp-ai-1", role: "gpu-worker" }),
+      "ai"
+    );
+    expect(updatedNodeRes.content[0].text).toContain("gpu-worker");
+
+    const deletedRes = await handleMcpToolCall("ssh_group_delete", { groupId: "grp-ai-1" }, 12222);
+    expect(deleteGroupAndUnassignSessions).toHaveBeenCalledWith("grp-ai-1");
+    expect(deletedRes.content[0].text).toContain("moved to ungrouped");
   });
 });

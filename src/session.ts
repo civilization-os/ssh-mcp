@@ -1,5 +1,5 @@
 import { Client, ConnectConfig } from "ssh2";
-import { Session, SshCredentials } from "./types.js";
+import { ContextActor, EnvironmentGroup, EnvironmentLevel, Session, SessionContext, SshCredentials } from "./types.js";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -7,6 +7,15 @@ import crypto from "crypto";
 import net from "net";
 import tls from "tls";
 import { globalEvents } from "./eventBus.js";
+import {
+  applySessionContextPatch,
+  deleteGroup as deleteGroupStore,
+  getGroup,
+  listGroups,
+  loadGroups,
+  sanitizePersistedSessionContext,
+  type SessionContextPatch,
+} from "./groups.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIRECTORY = process.env.SSH_MCP_DATA_DIR?.trim()
@@ -54,6 +63,8 @@ interface SessionMeta {
   passphraseEncrypted?: string;
   proxyEnabled?: boolean;
   proxyUrl?: string;
+  groupId?: string;
+  context?: SessionContext;
 }
 
 let cleanupTimer: ReturnType<typeof setInterval> | null = null;
@@ -149,6 +160,8 @@ function saveSessionMeta() {
       lastUsedAt: session.lastUsedAt,
       proxyEnabled: session.proxyEnabled,
       proxyUrl: session.proxyUrl,
+      groupId: session.groupId,
+      context: session.context,
     };
 
     if (stored) {
@@ -159,7 +172,10 @@ function saveSessionMeta() {
     meta.push(m);
   }
   try {
-    fs.writeFileSync(SESSIONS_META_PATH, JSON.stringify(meta, null, 2), { encoding: "utf-8", mode: 0o600 });
+    const tempPath = `${SESSIONS_META_PATH}.tmp.${process.pid}.${crypto.randomBytes(4).toString("hex")}`;
+    fs.writeFileSync(tempPath, JSON.stringify(meta, null, 2), { encoding: "utf-8", mode: 0o600 });
+    try { fs.chmodSync(tempPath, 0o600); } catch {}
+    fs.renameSync(tempPath, SESSIONS_META_PATH);
     try { fs.chmodSync(SESSIONS_META_PATH, 0o600); } catch {}
     globalEvents.emit("sessions_changed");
   } catch (e) {
@@ -170,6 +186,7 @@ function saveSessionMeta() {
 /** Load metadata from previous run and decrypt credentials into memory. */
 export function loadSessionMeta(): void {
   removeLegacySessionsStore();
+  loadGroups();
   try {
     if (!fs.existsSync(SESSIONS_META_PATH)) return;
     const raw = fs.readFileSync(SESSIONS_META_PATH, "utf-8");
@@ -206,6 +223,8 @@ export function loadSessionMeta(): void {
         lastUsedAt: m.lastUsedAt,
         proxyEnabled: m.proxyEnabled,
         proxyUrl: m.proxyUrl,
+        groupId: typeof m.groupId === "string" && m.groupId.trim() ? m.groupId.trim() : undefined,
+        context: sanitizePersistedSessionContext(m.context),
       };
 
       const creds: StoredCredentials = {
@@ -1000,7 +1019,30 @@ export async function sshConnect(creds: Partial<SshCredentials>, timeoutMs: numb
   });
 }
 
-export async function createSession(creds: Partial<SshCredentials>, label?: string): Promise<Session> {
+export interface SessionProfileOptions {
+  groupId?: string | null;
+  context?: SessionContextPatch;
+  actor?: ContextActor;
+}
+
+function resolveValidatedGroupId(groupId: string | null | undefined): string | undefined {
+  if (groupId === undefined || groupId === null) return undefined;
+  const trimmed = groupId.trim();
+  if (!trimmed) return undefined;
+  if (!getGroup(trimmed)) {
+    throw new Error(`Environment group '${trimmed}' not found`);
+  }
+  return trimmed;
+}
+
+export async function createSession(
+  creds: Partial<SshCredentials>,
+  label?: string,
+  options?: SessionProfileOptions
+): Promise<Session> {
+  const validatedGroupId = options?.groupId !== undefined
+    ? resolveValidatedGroupId(options.groupId)
+    : undefined;
   // If no explicit credentials provided, try to auto-fill from saved sessions
   if (!creds.password && !creds.privateKey) {
     for (const s of sessions.values()) {
@@ -1075,6 +1117,16 @@ export async function createSession(creds: Partial<SshCredentials>, label?: stri
     };
     existingSession.proxyEnabled = creds.proxyEnabled;
     existingSession.proxyUrl = normalizeOptionalString(creds.proxyUrl);
+    if (options?.groupId !== undefined) {
+      existingSession.groupId = validatedGroupId;
+    }
+    if (options?.context) {
+      existingSession.context = applySessionContextPatch(
+        existingSession.context,
+        options.context,
+        options.actor ?? "human"
+      );
+    }
     (existingSession as any)._creds = storedCred;
 
     registerClientListeners(existingSession.id, client);
@@ -1084,6 +1136,9 @@ export async function createSession(creds: Partial<SshCredentials>, label?: stri
   }
 
   const id = generateId();
+  const initialContext = options?.context
+    ? applySessionContextPatch(undefined, options.context, options.actor ?? "human")
+    : undefined;
   const session: Session = {
     id,
     type: "ssh",
@@ -1096,6 +1151,8 @@ export async function createSession(creds: Partial<SshCredentials>, label?: stri
     lastUsedAt: Date.now(),
     proxyEnabled: creds.proxyEnabled,
     proxyUrl: normalizeOptionalString(creds.proxyUrl),
+    groupId: validatedGroupId,
+    context: initialContext,
   };
 
   const storedCred: StoredCredentials = {
@@ -1120,11 +1177,20 @@ export async function createSession(creds: Partial<SshCredentials>, label?: stri
   return session;
 }
 
-export async function updateSession(sessionId: string, creds: Partial<SshCredentials>, label?: string): Promise<Session> {
+export async function updateSession(
+  sessionId: string,
+  creds: Partial<SshCredentials>,
+  label?: string,
+  options?: SessionProfileOptions
+): Promise<Session> {
   const existing = sessions.get(sessionId);
   if (!existing || existing.type !== "ssh") {
     throw new Error(`SSH Session '${sessionId}' not found`);
   }
+
+  const validatedGroupId = options?.groupId !== undefined
+    ? resolveValidatedGroupId(options.groupId)
+    : undefined;
 
   const stored = getStoredCredentials(existing);
   if (!stored) {
@@ -1165,12 +1231,25 @@ export async function updateSession(sessionId: string, creds: Partial<SshCredent
   existing.username = nextCreds.username;
   existing.proxyEnabled = nextCreds.proxyEnabled;
   existing.proxyUrl = nextCreds.proxyUrl;
+  if (options?.groupId !== undefined) {
+    existing.groupId = validatedGroupId;
+  }
+  if (options?.context) {
+    existing.context = applySessionContextPatch(
+      existing.context,
+      options.context,
+      options.actor ?? "human"
+    );
+  }
   existing.lastUsedAt = Date.now();
   (existing as any)._creds = nextCreds;
 
   sessions.set(sessionId, existing);
   registerClientListeners(sessionId, client);
   saveSessionMeta();
+  if (options?.groupId !== undefined) {
+    globalEvents.emit("groups_changed");
+  }
   return existing;
 }
 
@@ -1264,18 +1343,274 @@ export async function deleteSession(sessionId: string): Promise<boolean> {
   return true;
 }
 
-export function listSessions(): Omit<Session, "client">[] {
-  const result: Array<Omit<Session, "client"> & {
-    authType?: "password" | "privateKey";
-    hasPassword?: boolean;
-    hasPrivateKey?: boolean;
-    idleTimeoutMs: number;
+export interface SessionListItem extends Omit<Session, "client"> {
+  authType?: "password" | "privateKey";
+  hasPassword?: boolean;
+  hasPrivateKey?: boolean;
+  idleTimeoutMs: number;
+  connected: boolean;
+  proxyEnabled?: boolean;
+  proxyUrl?: string;
+  groupId?: string;
+  groupName?: string;
+  environment?: EnvironmentLevel;
+  role?: string;
+  summary?: string;
+  tags?: string[];
+  hasNotes?: boolean;
+  context?: SessionContext;
+}
+
+export interface GroupMemberSummary {
+  id: string;
+  label: string;
+  host: string;
+  port: number;
+  username: string;
+  connected: boolean;
+  role?: string;
+  summary?: string;
+  tags?: string[];
+}
+
+export interface GroupWithMembers extends EnvironmentGroup {
+  memberCount: number;
+  onlineCount: number;
+  members: GroupMemberSummary[];
+}
+
+export interface SessionEffectiveContext {
+  session: {
+    id: string;
+    label: string;
+    host: string;
+    port: number;
+    username: string;
     connected: boolean;
-    proxyEnabled?: boolean;
-    proxyUrl?: string;
-  }> = [];
+    groupId?: string;
+    context: SessionContext;
+  };
+  group: EnvironmentGroup | null;
+  siblings: GroupMemberSummary[];
+  mergedMetadata: Record<string, string>;
+}
+
+function toMemberSummary(session: Session): GroupMemberSummary {
+  return {
+    id: session.id,
+    label: session.label,
+    host: session.host,
+    port: session.port,
+    username: session.username,
+    connected: Boolean(session.client),
+    role: session.context?.role,
+    summary: session.context?.summary,
+    tags: session.context?.tags ? [...session.context.tags] : undefined,
+  };
+}
+
+export function updateSessionContext(
+  sessionId: string,
+  patch: SessionContextPatch & { groupId?: string | null },
+  actor: ContextActor = "human"
+): SessionEffectiveContext {
+  const session = sessions.get(sessionId);
+  if (!session) {
+    throw new Error(`SSH Session '${sessionId}' not found`);
+  }
+
+  let groupChanged = false;
+  if (patch.groupId !== undefined) {
+    const nextGroupId = resolveValidatedGroupId(patch.groupId);
+    if (session.groupId !== nextGroupId) {
+      session.groupId = nextGroupId;
+      groupChanged = true;
+    }
+  }
+
+  const hasContextFields =
+    patch.role !== undefined ||
+    patch.summary !== undefined ||
+    patch.notes !== undefined ||
+    patch.appendNotes !== undefined ||
+    patch.tags !== undefined ||
+    patch.metadata !== undefined;
+
+  if (hasContextFields) {
+    session.context = applySessionContextPatch(session.context, patch, actor);
+  }
+
+  saveSessionMeta();
+  if (groupChanged) {
+    globalEvents.emit("groups_changed");
+  }
+  return getSessionEffectiveContext(sessionId);
+}
+
+export function deleteGroupAndUnassignSessions(groupId: string): boolean {
+  const deleted = deleteGroupStore(groupId);
+  if (!deleted) return false;
+  let unassigned = false;
+  for (const session of sessions.values()) {
+    if (session.groupId === groupId) {
+      session.groupId = undefined;
+      unassigned = true;
+    }
+  }
+  if (unassigned) {
+    saveSessionMeta();
+  }
+  return true;
+}
+
+export function assignGroupMembers(
+  groupId: string,
+  options: {
+    memberSessionIds?: string[];
+    addSessionIds?: string[];
+    removeSessionIds?: string[];
+  }
+): string[] {
+  if (!getGroup(groupId)) {
+    throw new Error(`Environment group '${groupId}' not found`);
+  }
+
+  let changed = false;
+
+  if (Array.isArray(options.memberSessionIds)) {
+    const targetSet = new Set(options.memberSessionIds);
+    for (const sid of targetSet) {
+      if (!sessions.has(sid)) {
+        throw new Error(`SSH Session '${sid}' not found`);
+      }
+    }
+    for (const session of sessions.values()) {
+      if (targetSet.has(session.id) && session.groupId !== groupId) {
+        session.groupId = groupId;
+        changed = true;
+      } else if (!targetSet.has(session.id) && session.groupId === groupId) {
+        session.groupId = undefined;
+        changed = true;
+      }
+    }
+  } else {
+    if (Array.isArray(options.addSessionIds)) {
+      for (const sid of options.addSessionIds) {
+        const session = sessions.get(sid);
+        if (!session) throw new Error(`SSH Session '${sid}' not found`);
+        if (session.groupId !== groupId) {
+          session.groupId = groupId;
+          changed = true;
+        }
+      }
+    }
+    if (Array.isArray(options.removeSessionIds)) {
+      for (const sid of options.removeSessionIds) {
+        const session = sessions.get(sid);
+        if (session && session.groupId === groupId) {
+          session.groupId = undefined;
+          changed = true;
+        }
+      }
+    }
+  }
+
+  if (changed) {
+    saveSessionMeta();
+    globalEvents.emit("groups_changed");
+  }
+
+  return Array.from(sessions.values())
+    .filter(s => s.groupId === groupId)
+    .map(s => s.id);
+}
+
+export function listGroupsWithMembers(): GroupWithMembers[] {
+  const allGroups = listGroups();
+  const byGroup = new Map<string, GroupMemberSummary[]>();
+  for (const session of sessions.values()) {
+    if (!session.groupId) continue;
+    const list = byGroup.get(session.groupId) ?? [];
+    list.push(toMemberSummary(session));
+    byGroup.set(session.groupId, list);
+  }
+
+  return allGroups.map(group => {
+    const members = byGroup.get(group.id) ?? [];
+    return {
+      ...group,
+      memberCount: members.length,
+      onlineCount: members.filter(m => m.connected).length,
+      members,
+    };
+  });
+}
+
+export function getGroupWithMembers(groupId: string): GroupWithMembers | undefined {
+  const group = getGroup(groupId);
+  if (!group) return undefined;
+  const members: GroupMemberSummary[] = [];
+  for (const session of sessions.values()) {
+    if (session.groupId === groupId) {
+      members.push(toMemberSummary(session));
+    }
+  }
+  return {
+    ...group,
+    memberCount: members.length,
+    onlineCount: members.filter(m => m.connected).length,
+    members,
+  };
+}
+
+export function getSessionEffectiveContext(sessionId: string): SessionEffectiveContext {
+  const session = sessions.get(sessionId);
+  if (!session) {
+    throw new Error(`SSH Session '${sessionId}' not found`);
+  }
+
+  const group = session.groupId ? (getGroup(session.groupId) ?? null) : null;
+  const siblings: GroupMemberSummary[] = [];
+  if (group) {
+    for (const candidate of sessions.values()) {
+      if (candidate.groupId === group.id && candidate.id !== session.id) {
+        siblings.push(toMemberSummary(candidate));
+      }
+    }
+  }
+
+  const mergedMetadata: Record<string, string> = {
+    ...(group?.metadata ?? {}),
+    ...(session.context?.metadata ?? {}),
+  };
+
+  return {
+    session: {
+      id: session.id,
+      label: session.label,
+      host: session.host,
+      port: session.port,
+      username: session.username,
+      connected: Boolean(session.client),
+      groupId: group?.id,
+      context: session.context ? {
+        ...session.context,
+        tags: session.context.tags ? [...session.context.tags] : undefined,
+        metadata: session.context.metadata ? { ...session.context.metadata } : undefined,
+      } : {},
+    },
+    group,
+    siblings,
+    mergedMetadata,
+  };
+}
+
+export function listSessions(): SessionListItem[] {
+  const result: SessionListItem[] = [];
+  const groupMap = new Map(listGroups().map(g => [g.id, g]));
   for (const session of sessions.values()) {
     const stored = getStoredCredentials(session);
+    const group = session.groupId ? groupMap.get(session.groupId) : undefined;
     result.push({
       id: session.id,
       type: session.type,
@@ -1292,6 +1627,18 @@ export function listSessions(): Omit<Session, "client">[] {
       connected: Boolean(session.client),
       proxyEnabled: session.proxyEnabled,
       proxyUrl: session.proxyUrl,
+      groupId: group?.id,
+      groupName: group?.name,
+      environment: group?.environment,
+      role: session.context?.role,
+      summary: session.context?.summary,
+      tags: session.context?.tags ? [...session.context.tags] : undefined,
+      hasNotes: Boolean(session.context?.notes?.trim()),
+      context: session.context ? {
+        ...session.context,
+        tags: session.context.tags ? [...session.context.tags] : undefined,
+        metadata: session.context.metadata ? { ...session.context.metadata } : undefined,
+      } : undefined,
     });
   }
   return result;

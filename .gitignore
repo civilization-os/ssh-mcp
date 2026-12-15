@@ -12,3 +12,4 @@ known-hosts.json
 desktop-dist/
 release/
 release-qa/
+groups.json

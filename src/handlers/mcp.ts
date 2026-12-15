@@ -4,11 +4,18 @@ import {
   ErrorCode,
 } from "@modelcontextprotocol/sdk/types.js";
 import {
+  assignGroupMembers,
   createSession,
+  deleteGroupAndUnassignSessions,
   disconnectSession,
+  getGroupWithMembers,
+  getSessionEffectiveContext,
+  listGroupsWithMembers,
   listSessions,
   reconnectSessionById,
+  updateSessionContext,
 } from "../session.js";
+import { createGroup, updateGroup } from "../groups.js";
 import {
   handleReadFile,
   handleWriteFile,
@@ -59,18 +66,32 @@ import {
   validateSshShellReadArgs,
   validateSshShellResizeArgs,
   validateSshShellCloseArgs,
+  validateSshGroupGetArgs,
+  validateSshGroupCreateArgs,
+  validateSshGroupUpdateArgs,
+  validateSshGroupDeleteArgs,
+  validateSshSessionContextGetArgs,
+  validateSshSessionContextUpdateArgs,
 } from "../types.js";
 
 // === Resources Handling ===
 
 export async function handleMcpListResources() {
   const shells = listActiveShells();
-  
+  const groups = listGroupsWithMembers();
+  const sessions = listSessions();
+
   const resources = [
     {
       uri: "mcp://ssh/sessions",
       name: "Active SSH Sessions",
       description: "List of all persistent SSH sessions managed by this server",
+      mimeType: "application/json",
+    },
+    {
+      uri: "mcp://ssh/groups",
+      name: "Environment Groups",
+      description: "List of all environment groups with shared context and member server summaries",
       mimeType: "application/json",
     },
     {
@@ -81,6 +102,24 @@ export async function handleMcpListResources() {
     }
   ];
 
+  groups.forEach(g => {
+    resources.push({
+      uri: `mcp://ssh/group/${g.id}`,
+      name: `Environment Group (${g.name})`,
+      description: `Shared environment dossier, instructions, notes, metadata, and member nodes for ${g.name} [${g.environment}]`,
+      mimeType: "application/json",
+    });
+  });
+
+  sessions.forEach(s => {
+    resources.push({
+      uri: `mcp://ssh/session/${s.id}/context`,
+      name: `Session Context (${s.label})`,
+      description: `Effective environment group + node dossier and sibling nodes for session ${s.id}`,
+      mimeType: "application/json",
+    });
+  });
+
   shells.forEach(s => {
     resources.push({
       uri: `mcp://ssh/shell/${s.id}/output`,
@@ -89,7 +128,7 @@ export async function handleMcpListResources() {
       mimeType: "application/json",
     });
   });
-  
+
   return { resources };
 }
 
@@ -105,6 +144,17 @@ export async function handleMcpReadResource(uri: string) {
     };
   }
 
+  if (uri === "mcp://ssh/groups") {
+    const groups = listGroupsWithMembers();
+    return {
+      contents: [{
+        uri,
+        mimeType: "application/json",
+        text: JSON.stringify(groups, null, 2),
+      }],
+    };
+  }
+
   if (uri === "mcp://ssh/shells") {
     const shells = listActiveShells();
     return {
@@ -114,6 +164,39 @@ export async function handleMcpReadResource(uri: string) {
         text: JSON.stringify(shells, null, 2),
       }],
     };
+  }
+
+  const groupMatch = uri.match(/^mcp:\/\/ssh\/group\/([^/]+)$/);
+  if (groupMatch) {
+    const groupId = decodeURIComponent(groupMatch[1]);
+    const group = getGroupWithMembers(groupId);
+    if (!group) {
+      throw new McpError(ErrorCode.InvalidParams, `Environment group not found: ${groupId}`);
+    }
+    return {
+      contents: [{
+        uri,
+        mimeType: "application/json",
+        text: JSON.stringify(group, null, 2),
+      }],
+    };
+  }
+
+  const sessionContextMatch = uri.match(/^mcp:\/\/ssh\/session\/([^/]+)\/context$/);
+  if (sessionContextMatch) {
+    const sessionId = decodeURIComponent(sessionContextMatch[1]);
+    try {
+      const ctx = getSessionEffectiveContext(sessionId);
+      return {
+        contents: [{
+          uri,
+          mimeType: "application/json",
+          text: JSON.stringify(ctx, null, 2),
+        }],
+      };
+    } catch (err: any) {
+      throw new McpError(ErrorCode.InvalidParams, err?.message || `Session not found: ${sessionId}`);
+    }
   }
 
   const match = uri.match(/^mcp:\/\/ssh\/shell\/([^/]+)\/output$/);
@@ -151,18 +234,56 @@ export async function handleMcpToolCall(name: string, args: any, globalHttpPort:
         if (args.sessionId) {
           session = await reconnectSessionById(args.sessionId);
         } else {
-          session = await createSession(args, args.name);
+          const hasProfile =
+            args.groupId !== undefined ||
+            args.role !== undefined ||
+            args.summary !== undefined ||
+            args.notes !== undefined ||
+            args.tags !== undefined ||
+            args.metadata !== undefined;
+          session = await createSession(
+            args,
+            args.name,
+            hasProfile
+              ? {
+                  groupId: args.groupId,
+                  context: {
+                    role: args.role,
+                    summary: args.summary,
+                    notes: args.notes,
+                    tags: args.tags,
+                    metadata: args.metadata,
+                  },
+                  actor: "ai",
+                }
+              : undefined
+          );
         }
-        
+
+        const effective = getSessionEffectiveContext(session.id);
+        const lines = [
+          `Session created: ${session.id}`,
+          `  Label: ${session.label}`,
+          `  Host:  ${session.host}:${session.port}`,
+          `  User:  ${session.username}`,
+        ];
+        if (effective.group) {
+          lines.push(`  Group: ${effective.group.name} (${effective.group.id}) [${effective.group.environment.toUpperCase()}]`);
+        }
+        if (effective.session.context.role) {
+          lines.push(`  Role:  ${effective.session.context.role}`);
+        }
+        if (effective.group?.instructions) {
+          lines.push(`  Environment Notes/Instructions: ${effective.group.instructions}`);
+        }
+        if (effective.siblings.length > 0) {
+          lines.push(`  Siblings in group: ${effective.siblings.map(s => `${s.label}${s.role ? ` (${s.role})` : ""} [${s.id}]`).join(", ")}`);
+        }
+
         return {
           content: [{
             type: "text",
-            text: [
-              `Session created: ${session.id}`,
-              `  Label: ${session.label}`,
-              `  Host:  ${session.host}:${session.port}`,
-              `  User:  ${session.username}`,
-            ].join("\n"),
+            text: lines.join("\n"),
           }],
         };
       }
@@ -188,9 +309,153 @@ export async function handleMcpToolCall(name: string, args: any, globalHttpPort:
         }
         const lines = sessions.map(s => {
           const alive = Math.floor((Date.now() - s.createdAt) / 1000);
-          return `  ${s.id}  ${s.label}  ${s.username}@${s.host}:${s.port}  (${alive}s)`;
+          const status = s.connected ? "online" : "disconnected";
+          const groupTag = s.groupName
+            ? ` [${(s.environment || "custom").toUpperCase()}:${s.groupName}]`
+            : "";
+          const roleTag = s.role ? ` role=${s.role}` : "";
+          const summaryTag = s.summary ? ` — ${s.summary}` : "";
+          return `  ${s.id}  ${s.label}${groupTag}${roleTag}  ${s.username}@${s.host}:${s.port}  (${status}, ${alive}s)${summaryTag}`;
         });
-        return { content: [{ type: "text", text: `Active sessions (${sessions.length}):\n${lines.join("\n")}` }] };
+        return { content: [{ type: "text", text: `SSH sessions (${sessions.length}):\n${lines.join("\n")}` }] };
+      }
+
+      // Environment Groups & Session Context (Human-AI peer parity)
+      case "ssh_groups": {
+        const groups = listGroupsWithMembers();
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify(groups, null, 2),
+          }],
+        };
+      }
+
+      case "ssh_group_get": {
+        if (!validateSshGroupGetArgs(args)) {
+          throw new McpError(ErrorCode.InvalidParams, "groupId is required");
+        }
+        const group = getGroupWithMembers(args.groupId);
+        if (!group) {
+          throw new McpError(ErrorCode.InvalidParams, `Environment group '${args.groupId}' not found`);
+        }
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify(group, null, 2),
+          }],
+        };
+      }
+
+      case "ssh_group_create": {
+        if (!validateSshGroupCreateArgs(args)) {
+          throw new McpError(ErrorCode.InvalidParams, "name is required");
+        }
+        const created = createGroup({
+          name: args.name,
+          environment: args.environment,
+          summary: args.summary,
+          instructions: args.instructions,
+          notes: args.notes,
+          tags: args.tags,
+          metadata: args.metadata,
+        }, "ai");
+        if (Array.isArray(args.sessionIds) && args.sessionIds.length > 0) {
+          assignGroupMembers(created.id, { memberSessionIds: args.sessionIds });
+        }
+        const full = getGroupWithMembers(created.id) ?? created;
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify(full, null, 2),
+          }],
+        };
+      }
+
+      case "ssh_group_update": {
+        if (!validateSshGroupUpdateArgs(args)) {
+          throw new McpError(ErrorCode.InvalidParams, "groupId is required");
+        }
+        updateGroup(args.groupId, {
+          name: args.name,
+          environment: args.environment,
+          summary: args.summary,
+          instructions: args.instructions,
+          notes: args.notes,
+          appendNotes: args.appendNotes,
+          tags: args.tags,
+          metadata: args.metadata,
+          replaceMetadata: args.replaceMetadata,
+        }, "ai");
+        if (
+          Array.isArray(args.memberSessionIds) ||
+          Array.isArray(args.addSessionIds) ||
+          Array.isArray(args.removeSessionIds)
+        ) {
+          assignGroupMembers(args.groupId, {
+            memberSessionIds: args.memberSessionIds,
+            addSessionIds: args.addSessionIds,
+            removeSessionIds: args.removeSessionIds,
+          });
+        }
+        const full = getGroupWithMembers(args.groupId);
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify(full, null, 2),
+          }],
+        };
+      }
+
+      case "ssh_group_delete": {
+        if (!validateSshGroupDeleteArgs(args)) {
+          throw new McpError(ErrorCode.InvalidParams, "groupId is required");
+        }
+        const deleted = deleteGroupAndUnassignSessions(args.groupId);
+        if (!deleted) {
+          throw new McpError(ErrorCode.InvalidParams, `Environment group '${args.groupId}' not found`);
+        }
+        return {
+          content: [{
+            type: "text",
+            text: `Environment group '${args.groupId}' deleted. Any member sessions were safely moved to ungrouped.`,
+          }],
+        };
+      }
+
+      case "ssh_session_context_get": {
+        if (!validateSshSessionContextGetArgs(args)) {
+          throw new McpError(ErrorCode.InvalidParams, "sessionId is required");
+        }
+        const ctx = getSessionEffectiveContext(args.sessionId);
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify(ctx, null, 2),
+          }],
+        };
+      }
+
+      case "ssh_session_context_update": {
+        if (!validateSshSessionContextUpdateArgs(args)) {
+          throw new McpError(ErrorCode.InvalidParams, "sessionId is required");
+        }
+        const updated = updateSessionContext(args.sessionId, {
+          groupId: args.groupId,
+          role: args.role,
+          summary: args.summary,
+          notes: args.notes,
+          appendNotes: args.appendNotes,
+          tags: args.tags,
+          metadata: args.metadata,
+          replaceMetadata: args.replaceMetadata,
+        }, "ai");
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify(updated, null, 2),
+          }],
+        };
       }
 
       case "ssh_web_start": {

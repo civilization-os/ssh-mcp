@@ -14,6 +14,36 @@ export interface SshCredentials {
   proxyUrl?: string;
 }
 
+// --- Environment Groups & Session Context ---
+
+export const ENVIRONMENT_LEVELS = ["prod", "staging", "dev", "test", "local", "custom"] as const;
+export type EnvironmentLevel = (typeof ENVIRONMENT_LEVELS)[number];
+export type ContextActor = "human" | "ai";
+
+export interface SessionContext {
+  role?: string;
+  summary?: string;
+  notes?: string;
+  tags?: string[];
+  metadata?: Record<string, string>;
+  updatedAt?: number;
+  updatedBy?: ContextActor;
+}
+
+export interface EnvironmentGroup {
+  id: string;
+  name: string;
+  environment: EnvironmentLevel;
+  summary?: string;
+  instructions?: string;
+  notes?: string;
+  tags?: string[];
+  metadata?: Record<string, string>;
+  createdAt: number;
+  updatedAt: number;
+  updatedBy: ContextActor;
+}
+
 // --- Session ---
 
 export interface Session {
@@ -28,6 +58,8 @@ export interface Session {
   lastUsedAt: number;
   proxyEnabled?: boolean;
   proxyUrl?: string;
+  groupId?: string;
+  context?: SessionContext;
 }
 
 // --- Tool argument types ---
@@ -35,6 +67,63 @@ export interface Session {
 export interface SshConnectArgs extends Partial<SshCredentials> {
   name?: string;
   sessionId?: string;
+  groupId?: string;
+  role?: string;
+  summary?: string;
+  notes?: string;
+  tags?: string[];
+  metadata?: Record<string, string>;
+}
+
+export interface SshGroupGetArgs {
+  groupId: string;
+}
+
+export interface SshGroupCreateArgs {
+  name: string;
+  environment?: EnvironmentLevel;
+  summary?: string;
+  instructions?: string;
+  notes?: string;
+  tags?: string[];
+  metadata?: Record<string, string>;
+  sessionIds?: string[];
+}
+
+export interface SshGroupUpdateArgs {
+  groupId: string;
+  name?: string;
+  environment?: EnvironmentLevel;
+  summary?: string | null;
+  instructions?: string | null;
+  notes?: string | null;
+  appendNotes?: string;
+  tags?: string[] | null;
+  metadata?: Record<string, string | null> | null;
+  replaceMetadata?: boolean;
+  memberSessionIds?: string[];
+  addSessionIds?: string[];
+  removeSessionIds?: string[];
+}
+
+export interface SshGroupDeleteArgs {
+  groupId: string;
+}
+
+export interface SshSessionContextGetArgs {
+  sessionId: string;
+}
+
+export interface SshSessionContextUpdateArgs {
+  sessionId: string;
+  groupId?: string | null;
+  role?: string | null;
+  summary?: string | null;
+  notes?: string | null;
+  appendNotes?: string;
+  tags?: string[] | null;
+  metadata?: Record<string, string | null> | null;
+  replaceMetadata?: boolean;
 }
 
 export interface SshDisconnectArgs {
@@ -380,6 +469,30 @@ export function validateSshShellResizeArgs(args: unknown): args is SshShellResiz
 export function validateSshShellCloseArgs(args: unknown): args is SshShellCloseArgs {
   if (!isRecord(args)) return false;
   return args.shellId === undefined || typeof args.shellId === "string";
+}
+
+export function validateSshGroupGetArgs(args: unknown): args is SshGroupGetArgs {
+  return isRecord(args) && typeof args.groupId === "string" && args.groupId.trim().length > 0;
+}
+
+export function validateSshGroupCreateArgs(args: unknown): args is SshGroupCreateArgs {
+  return isRecord(args) && typeof args.name === "string" && args.name.trim().length > 0;
+}
+
+export function validateSshGroupUpdateArgs(args: unknown): args is SshGroupUpdateArgs {
+  return isRecord(args) && typeof args.groupId === "string" && args.groupId.trim().length > 0;
+}
+
+export function validateSshGroupDeleteArgs(args: unknown): args is SshGroupDeleteArgs {
+  return isRecord(args) && typeof args.groupId === "string" && args.groupId.trim().length > 0;
+}
+
+export function validateSshSessionContextGetArgs(args: unknown): args is SshSessionContextGetArgs {
+  return isRecord(args) && typeof args.sessionId === "string" && args.sessionId.trim().length > 0;
+}
+
+export function validateSshSessionContextUpdateArgs(args: unknown): args is SshSessionContextUpdateArgs {
+  return isRecord(args) && typeof args.sessionId === "string" && args.sessionId.trim().length > 0;
 }
 
 

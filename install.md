@@ -63,7 +63,7 @@ npm run build:server
 node check.mjs
 ```
 
-Expected output lists all 24 tools (`Total tools: 24`), including `ssh_connect`, `ssh_sessions`, `ssh_shell`, `ssh_shell_write`, `ssh_shell_read`, `ssh_file_list`, `ssh_file_upload`, `ssh_file_download`, `ssh_sysinfo`, and `ssh_proc_info`. When **MCP access** is turned off, `Total tools: 0` is expected.
+Expected output lists all 31 tools (`Total tools: 31`), including `ssh_connect`, `ssh_sessions`, `ssh_groups`, `ssh_group_create`, `ssh_session_context_get`, `ssh_shell`, `ssh_shell_write`, `ssh_shell_read`, `ssh_file_list`, `ssh_file_upload`, `ssh_file_download`, `ssh_sysinfo`, and `ssh_proc_info`. When **MCP access** is turned off, `Total tools: 0` is expected.
 
 ## Troubleshooting
 

@@ -1,6 +1,6 @@
 {
   "name": "ssh-mcp",
-  "version": "2.5.23",
+  "version": "2.6.0",
   "description": "Desktop-controlled MCP runtime for human-supervised SSH operations",
   "author": "civilization-os contributors",
   "license": "MIT",
