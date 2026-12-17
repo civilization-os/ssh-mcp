@@ -69,6 +69,19 @@ const STORAGE_RIGHT_CLICK_PASTE = "ssh-mcp-term-rightclickpaste";
 const STORAGE_HIGHLIGHT_SCHEME = "ssh-mcp-term-highlight-scheme";
 const STORAGE_HIGHLIGHT_RULES = "ssh-mcp-term-highlight-rules";
 const STORAGE_SNIPPETS = "ssh-mcp-term-snippets";
+const STORAGE_BACKSPACE_MODE = "ssh-mcp-term-backspacemode";
+
+type BackspaceMode = "del" | "bs";
+
+function loadStoredBackspaceMode(): BackspaceMode {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_BACKSPACE_MODE);
+    if (raw === "bs" || raw === "del") return raw;
+  } catch {
+    /* ignore storage errors */
+  }
+  return "del";
+}
 
 const VALID_HIGHLIGHT_SCHEMES: ReadonlySet<string> = new Set<HighlightSchemeId>([
   "off",
@@ -185,6 +198,7 @@ interface TerminalPaneProps {
   rightClickPaste: boolean;
   highlightScheme: HighlightSchemeId;
   customHighlightRules: CustomHighlightRule[];
+  backspaceMode: BackspaceMode;
   onStatusChange: (shellId: string, status: PaneStatus) => void;
   onSearchResultsChange: (shellId: string, result: { resultIndex: number; resultCount: number }) => void;
   onOpenSearch: (initialQuery: string) => void;
@@ -205,6 +219,7 @@ const TerminalPane = forwardRef<TerminalPaneHandle, TerminalPaneProps>(function 
     rightClickPaste,
     highlightScheme,
     customHighlightRules,
+    backspaceMode,
     onStatusChange,
     onSearchResultsChange,
     onOpenSearch,
@@ -230,6 +245,7 @@ const TerminalPane = forwardRef<TerminalPaneHandle, TerminalPaneProps>(function 
   const rightClickPasteRef = useRef(rightClickPaste);
   const highlightSchemeRef = useRef(highlightScheme);
   const customHighlightRulesRef = useRef(customHighlightRules);
+  const backspaceModeRef = useRef(backspaceMode);
   const themeIdRef = useRef(themeId);
   const initialThemeRef = useRef(themeId);
   const initialFontSizeRef = useRef(fontSize);
@@ -433,6 +449,10 @@ const TerminalPane = forwardRef<TerminalPaneHandle, TerminalPaneProps>(function 
   }, [rightClickPaste]);
 
   useEffect(() => {
+    backspaceModeRef.current = backspaceMode;
+  }, [backspaceMode]);
+
+  useEffect(() => {
     highlightSchemeRef.current = highlightScheme;
     customHighlightRulesRef.current = customHighlightRules;
     scheduleHighlightRefresh(0);
@@ -497,6 +517,9 @@ const TerminalPane = forwardRef<TerminalPaneHandle, TerminalPaneProps>(function 
     });
 
     // Smart terminal keyboard shortcuts:
+    // - Backspace respects DEL (^?) vs BS (^H) mode for non-readline canonical TTYs like SQL> (sqlplus)
+    // - Ctrl+Backspace sends ^W (\x17, POSIX VWERASE) so word-delete works in both bash and SQL>
+    // - Ctrl+Shift+Backspace sends ^U (\x15, POSIX VKILL) to clear the current line
     // - Ctrl+C copies when text is selected, otherwise sends SIGINT (^C)
     // - Ctrl+Shift+C always copies selection
     // - Ctrl+V / Ctrl+Shift+V pastes safely via bracketed paste
@@ -505,6 +528,21 @@ const TerminalPane = forwardRef<TerminalPaneHandle, TerminalPaneProps>(function 
     // - Ctrl+= / Ctrl+- / Ctrl+0 adjusts font size
     term.attachCustomKeyEventHandler((e) => {
       if (e.type !== "keydown") return true;
+
+      if (e.key === "Backspace" && !e.altKey && !e.metaKey) {
+        if (e.ctrlKey) {
+          e.preventDefault();
+          term.input(e.shiftKey ? "\x15" : "\x17", true);
+          return false;
+        }
+        if (backspaceModeRef.current === "bs") {
+          e.preventDefault();
+          term.input("\x08", true);
+          return false;
+        }
+        return true;
+      }
+
       const mod = e.ctrlKey || e.metaKey;
       if (!mod) return true;
       const key = e.key.toLowerCase();
@@ -814,6 +852,7 @@ export function TerminalPanel({
   const [rightClickPaste, setRightClickPaste] = useState<boolean>(() =>
     loadStoredBoolean(STORAGE_RIGHT_CLICK_PASTE, true)
   );
+  const [backspaceMode, setBackspaceMode] = useState<BackspaceMode>(() => loadStoredBackspaceMode());
   const [highlightScheme, setHighlightScheme] = useState<HighlightSchemeId>(() => loadStoredHighlightScheme());
   const [customHighlightRules, setCustomHighlightRules] = useState<CustomHighlightRule[]>(() =>
     loadStoredHighlightRules()
@@ -888,6 +927,10 @@ export function TerminalPanel({
   useEffect(() => {
     saveStorageItem(STORAGE_RIGHT_CLICK_PASTE, String(rightClickPaste));
   }, [rightClickPaste, saveStorageItem]);
+
+  useEffect(() => {
+    saveStorageItem(STORAGE_BACKSPACE_MODE, backspaceMode);
+  }, [backspaceMode, saveStorageItem]);
 
   useEffect(() => {
     saveStorageItem(STORAGE_HIGHLIGHT_SCHEME, highlightScheme);
@@ -1196,6 +1239,20 @@ export function TerminalPanel({
                 HB
               </span>
             )}
+            {backspaceMode === "bs" && (
+              <button
+                type="button"
+                className="terminal-bs-mode-badge"
+                onClick={() => {
+                  setBackspaceMode("del");
+                  showToast(lang === "zh" ? "✓ 退格键已恢复为 ^? (DEL)" : "✓ Backspace set to ^? (DEL)");
+                  paneHandlesRef.current[activeShellId]?.focus();
+                }}
+                title={lang === "zh" ? "当前退格发送 ^H (BS)，点击切回 ^? (DEL)" : "Backspace sends ^H (BS). Click to switch back to ^? (DEL)"}
+              >
+                ^H
+              </button>
+            )}
           </div>
 
           <button
@@ -1462,10 +1519,39 @@ export function TerminalPanel({
                   />
                   <span>{t("terminalRightClickPaste")}</span>
                 </label>
+                <div className="terminal-options-row">
+                  <span title={lang === "zh" ? "SQL> 等非 readline 程序若按退格出现 ^?，请切换为 ^H (BS)" : "Switch to ^H (BS) if SQL> / legacy prompts echo ^?"}>
+                    {lang === "zh" ? "退格键码" : "Backspace"}
+                  </span>
+                  <div className="terminal-font-stepper">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBackspaceMode("del");
+                        showToast(lang === "zh" ? "✓ 退格键已设为 ^? (DEL)" : "✓ Backspace set to ^? (DEL)");
+                      }}
+                      className={`terminal-font-btn ${backspaceMode === "del" ? "is-active" : ""}`}
+                      title={lang === "zh" ? "标准 Linux/xterm 退格 (^? / 0x7F)" : "Standard DEL (^? / 0x7F)"}
+                    >
+                      ^? DEL
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBackspaceMode("bs");
+                        showToast(lang === "zh" ? "✓ 退格键已设为 ^H (BS · 兼容 SQL>)" : "✓ Backspace set to ^H (BS · SQL> compat)");
+                      }}
+                      className={`terminal-font-btn ${backspaceMode === "bs" ? "is-active" : ""}`}
+                      title={lang === "zh" ? "兼容 Oracle SQL> / stty erase ^H (^H / 0x08)" : "Legacy BS (^H / 0x08) for SQL> / stty erase ^H"}
+                    >
+                      ^H BS
+                    </button>
+                  </div>
+                </div>
                 <div className="terminal-options-hint">
                   {lang === "zh"
-                    ? "快捷键：有选区时 Ctrl+C 复制，Ctrl+V 粘贴，开启“选中即复制+右键粘贴”可拖选复制并右键直接粘贴，Ctrl+F 搜索"
-                    : "Tips: Ctrl+C copies selection, Ctrl+V pastes, Copy-on-select + Right-click paste works like PuTTY/Xshell, Ctrl+F searches"}
+                    ? "快捷键：有选区时 Ctrl+C 复制，Ctrl+V 粘贴，Ctrl+Backspace 删词 (^W)，Ctrl+F 搜索；遇到 SQL> 退格出 ^? 可切为 ^H BS"
+                    : "Tips: Ctrl+C copies selection, Ctrl+V pastes, Ctrl+Backspace erases word (^W), Ctrl+F searches; toggle ^H BS if SQL> echoes ^?"}
                 </div>
               </div>
             )}
@@ -1681,6 +1767,7 @@ export function TerminalPanel({
             rightClickPaste={rightClickPaste}
             highlightScheme={highlightScheme}
             customHighlightRules={customHighlightRules}
+            backspaceMode={backspaceMode}
             onStatusChange={handleStatusChange}
             onSearchResultsChange={handleSearchResultsChange}
             onOpenSearch={handleOpenSearch}

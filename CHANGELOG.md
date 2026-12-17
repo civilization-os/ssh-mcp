@@ -2,6 +2,13 @@
 
 本文件记录 `ssh-mcp` 各桌面端与服务端版本的主要功能更新与问题修复。
 
+## v2.6.1 (2026-12-18)
+
+### 问题修复与兼容 (Fixes & Compatibility)
+- **修复 `SQL>`（`sqlplus`）等非 readline 规范模式终端下的退格与删词失效问题**：
+  - 在 `src/handlers/shell.ts` 申请 SSH PTY 时显式下发 RFC 4254 终端 `modes`（`VERASE: 0x7f`、`VWERASE: 0x17`、`VKILL: 0x15`、`ICANON: 1`、`IEXTEN: 1` 等），使远端 TTY 擦除符与 xterm 默认控制码对齐。
+  - 在 `ui/src/TerminalPanel.tsx` 中将 `Ctrl+Backspace` 统一映射为 `\x17`（`^W / VWERASE` 整词删除）、`Ctrl+Shift+Backspace` 映射为 `\x15`（`^U / VKILL` 清空当前行），并在终端设置中新增 `^? DEL` / `^H BS` 退格键码即时切换，兼容 `.bash_profile` 强制设置 `stty erase ^H` 的环境。
+
 ## v2.6.0 (2026-12-15)
 
 ### 新增与优化 (Features & Improvements)

@@ -330,4 +330,35 @@ describe("WebSocket helpers", () => {
     const { writeInputToShell } = await import("./shell.js");
     expect(writeInputToShell("bad", "data")).toBe(false);
   });
+
+  it("negotiates canonical erase and word-erase PTY modes on shell creation", async () => {
+    const channel = new EventEmitter() as any;
+    channel.stderr = new EventEmitter();
+    channel.stdin = { write: vi.fn((_input: string, _encoding: string, cb: () => void) => cb()) };
+    channel.setWindow = vi.fn();
+    channel.close = vi.fn();
+
+    let capturedPtyOpts: any = null;
+    const client = {
+      shell: vi.fn((options: unknown, callback: (error: undefined, channel: any) => void) => {
+        capturedPtyOpts = options;
+        callback(undefined, channel);
+      }),
+    };
+    getSessionMock.mockReturnValue({ id: "sess_modes", type: "ssh", client });
+
+    const { handleShellCreate, handleShellClose } = await import("./shell.js");
+    const created = await handleShellCreate({ sessionId: "sess_modes" }) as any;
+    expect(created.isError).toBeFalsy();
+    expect(capturedPtyOpts?.modes).toMatchObject({
+      VERASE: 0x7f,
+      VWERASE: 0x17,
+      VKILL: 0x15,
+      ICANON: 1,
+      IEXTEN: 1,
+    });
+
+    const shellId = created.content[0].text.match(/Interactive shell created: (\S+)/)?.[1];
+    if (shellId) await handleShellClose({ shellId });
+  });
 });

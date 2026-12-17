@@ -4239,6 +4239,27 @@ table th,
   color: hsl(var(--muted-foreground));
 }
 
+.terminal-font-btn.is-active {
+  background: hsl(var(--primary) / 0.18) !important;
+  color: hsl(var(--primary)) !important;
+  font-weight: 700;
+}
+
+.terminal-bs-mode-badge {
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.14);
+  color: #f59e0b;
+  font: 700 10px/1 ui-monospace, Consolas, monospace;
+  cursor: pointer;
+}
+
+.terminal-bs-mode-badge:hover {
+  background: rgba(245, 158, 11, 0.24);
+}
+
 .terminal-search-bar {
   position: absolute;
   top: 10px;

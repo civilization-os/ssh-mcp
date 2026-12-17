@@ -311,7 +311,34 @@ export async function handleShellCreate(args: SshShellArgs) {
   const term = args.term ?? "xterm";
 
   return new Promise<ToolResult>((resolve) => {
-    const ptyOpts: PseudoTtyOptions = { term, cols, rows };
+    const ptyOpts: PseudoTtyOptions = {
+      term,
+      cols,
+      rows,
+      modes: {
+        VINTR: 0x03,    // Ctrl+C
+        VQUIT: 0x1c,    // Ctrl+\
+        VERASE: 0x7f,   // Backspace (DEL, matches xterm.js default)
+        VKILL: 0x15,    // Ctrl+U (line kill)
+        VEOF: 0x04,     // Ctrl+D
+        VSUSP: 0x1a,    // Ctrl+Z
+        VREPRINT: 0x12, // Ctrl+R
+        VWERASE: 0x17,  // Ctrl+W (word erase in canonical ICANON mode & readline)
+        VLNEXT: 0x16,   // Ctrl+V
+        ICRNL: 1,
+        IXON: 1,
+        ISIG: 1,
+        ICANON: 1,
+        ECHO: 1,
+        ECHOE: 1,
+        ECHOK: 1,
+        IEXTEN: 1,
+        ECHOCTL: 1,
+        ECHOKE: 1,
+        OPOST: 1,
+        ONLCR: 1,
+      },
+    };
 
     client.shell(ptyOpts, (err: Error | undefined, channel: ClientChannel) => {
       if (err) {
