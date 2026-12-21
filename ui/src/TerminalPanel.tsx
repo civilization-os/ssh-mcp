@@ -893,8 +893,18 @@ export function TerminalPanel({
   const [newSnippetLabel, setNewSnippetLabel] = useState("");
   const [newSnippetCmd, setNewSnippetCmd] = useState("");
   const [newSnippetScope, setNewSnippetScope] = useState<SnippetScope>("global");
-  const [pendingDeleteSnippetId, setPendingDeleteSnippetId] = useState<string | null>(null);
-  const [pendingResetSnippets, setPendingResetSnippets] = useState(false);
+  const snippetContextKey = `${groupId ?? ""}|${sessionId ?? ""}`;
+  const effectiveNewSnippetScope: SnippetScope =
+    newSnippetScope === "group" && !groupId
+      ? "global"
+      : newSnippetScope === "session" && !sessionId
+        ? "global"
+        : newSnippetScope;
+  const [pendingDeleteSnippet, setPendingDeleteSnippet] = useState<{ id: string; contextKey: string } | null>(null);
+  const [pendingResetContextKey, setPendingResetContextKey] = useState<string | null>(null);
+  const pendingDeleteSnippetId =
+    pendingDeleteSnippet?.contextKey === snippetContextKey ? pendingDeleteSnippet.id : null;
+  const pendingResetSnippets = pendingResetContextKey === snippetContextKey;
   const pendingDeleteTimerRef = useRef<number | null>(null);
   const pendingResetTimerRef = useRef<number | null>(null);
   const quickCmdsBarRef = useRef<HTMLDivElement>(null);
@@ -983,8 +993,8 @@ export function TerminalPanel({
       window.clearTimeout(pendingResetTimerRef.current);
       pendingResetTimerRef.current = null;
     }
-    setPendingDeleteSnippetId(null);
-    setPendingResetSnippets(false);
+    setPendingDeleteSnippet(null);
+    setPendingResetContextKey(null);
   }, []);
 
   useEffect(() => {
@@ -993,15 +1003,6 @@ export function TerminalPanel({
       if (pendingResetTimerRef.current !== null) window.clearTimeout(pendingResetTimerRef.current);
     };
   }, []);
-
-  useEffect(() => {
-    setNewSnippetScope(prev => {
-      if (prev === "group" && !groupId) return "global";
-      if (prev === "session" && !sessionId) return "global";
-      return prev;
-    });
-    clearPendingSnippetActions();
-  }, [groupId, sessionId, clearPendingSnippetActions]);
 
   useEffect(() => {
     if (!pendingDeleteSnippetId && !pendingResetSnippets) return;
@@ -1160,12 +1161,7 @@ export function TerminalPanel({
     const label = newSnippetLabel.trim();
     const cmd = newSnippetCmd.trim();
     if (!cmd) return;
-    const effectiveScope: SnippetScope =
-      newSnippetScope === "group" && groupId
-        ? "group"
-        : newSnippetScope === "session" && sessionId
-          ? "session"
-          : "global";
+    const effectiveScope = effectiveNewSnippetScope;
     const scopeId =
       effectiveScope === "group"
         ? groupId ?? undefined
@@ -1197,13 +1193,13 @@ export function TerminalPanel({
       window.clearTimeout(pendingResetTimerRef.current);
       pendingResetTimerRef.current = null;
     }
-    setPendingResetSnippets(false);
+    setPendingResetContextKey(null);
     if (pendingDeleteTimerRef.current !== null) {
       window.clearTimeout(pendingDeleteTimerRef.current);
     }
-    setPendingDeleteSnippetId(snippetId);
+    setPendingDeleteSnippet({ id: snippetId, contextKey: snippetContextKey });
     pendingDeleteTimerRef.current = window.setTimeout(() => {
-      setPendingDeleteSnippetId(null);
+      setPendingDeleteSnippet(null);
       pendingDeleteTimerRef.current = null;
     }, 3000);
   };
@@ -1223,13 +1219,13 @@ export function TerminalPanel({
       window.clearTimeout(pendingDeleteTimerRef.current);
       pendingDeleteTimerRef.current = null;
     }
-    setPendingDeleteSnippetId(null);
+    setPendingDeleteSnippet(null);
     if (pendingResetTimerRef.current !== null) {
       window.clearTimeout(pendingResetTimerRef.current);
     }
-    setPendingResetSnippets(true);
+    setPendingResetContextKey(snippetContextKey);
     pendingResetTimerRef.current = window.setTimeout(() => {
-      setPendingResetSnippets(false);
+      setPendingResetContextKey(null);
       pendingResetTimerRef.current = null;
     }, 3000);
   };
@@ -1839,7 +1835,7 @@ export function TerminalPanel({
                   type="button"
                   disabled={disabled}
                   onClick={() => setNewSnippetScope(scope)}
-                  className={`terminal-snippet-scope-btn is-scope-${scope}${newSnippetScope === scope ? " is-active" : ""}`}
+                  className={`terminal-snippet-scope-btn is-scope-${scope}${effectiveNewSnippetScope === scope ? " is-active" : ""}`}
                   title={titleText}
                 >
                   <span className="terminal-cmd-scope-dot" aria-hidden="true" />
