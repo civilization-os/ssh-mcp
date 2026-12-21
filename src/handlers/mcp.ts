@@ -62,6 +62,7 @@ import {
   validateSshDiskUsageArgs,
   validateSshProcInfoArgs,
   validateSshShellArgs,
+  validateSshShellListArgs,
   validateSshShellWriteArgs,
   validateSshShellReadArgs,
   validateSshShellResizeArgs,
@@ -600,39 +601,42 @@ export async function handleMcpToolCall(name: string, args: any, globalHttpPort:
         if (!validateSshShellArgs(args)) {
           throw new McpError(ErrorCode.InvalidParams, "sessionId is required");
         }
-        return await handleShellCreate(args);
+        return await handleShellCreate(args, { enforceListCheck: true });
       }
 
       case "ssh_shell_write": {
         if (!validateSshShellWriteArgs(args)) {
-          throw new McpError(ErrorCode.InvalidParams, "input or inputBase64 is required");
+          throw new McpError(ErrorCode.InvalidParams, "shellId and input (or inputBase64) are required");
         }
         return await handleShellWrite(args);
       }
 
       case "ssh_shell_read": {
         if (!validateSshShellReadArgs(args)) {
-          throw new McpError(ErrorCode.InvalidParams, "invalid arguments");
+          throw new McpError(ErrorCode.InvalidParams, "shellId is required");
         }
         return await handleShellRead(args);
       }
 
       case "ssh_shell_resize": {
         if (!validateSshShellResizeArgs(args)) {
-          throw new McpError(ErrorCode.InvalidParams, "invalid arguments");
+          throw new McpError(ErrorCode.InvalidParams, "shellId is required");
         }
         return await handleShellResize(args);
       }
 
       case "ssh_shell_close": {
         if (!validateSshShellCloseArgs(args)) {
-          throw new McpError(ErrorCode.InvalidParams, "invalid arguments");
+          throw new McpError(ErrorCode.InvalidParams, "shellId is required");
         }
         return await handleShellClose(args);
       }
 
       case "ssh_shell_list": {
-        return await handleShellList();
+        if (!validateSshShellListArgs(args)) {
+          throw new McpError(ErrorCode.InvalidParams, "invalid arguments");
+        }
+        return await handleShellList(args);
       }
 
       default:

@@ -17,6 +17,7 @@ import {
   validateSshDiskUsageArgs,
   validateSshProcInfoArgs,
   validateSshShellArgs,
+  validateSshShellListArgs,
   validateSshShellWriteArgs,
   validateSshShellReadArgs,
   validateSshShellResizeArgs,
@@ -221,6 +222,23 @@ describe("validateSshShellArgs", () => {
 
   it("rejects missing sessionId", () => {
     expect(validateSshShellArgs({})).toBe(false);
+    expect(validateSshShellArgs({ sessionId: "   " })).toBe(false);
+  });
+
+  it("accepts createNew and label optional fields", () => {
+    expect(validateSshShellArgs({ sessionId: "sess_1", createNew: true, label: "agent-a" })).toBe(true);
+    expect(validateSshShellArgs({ sessionId: "sess_1", createNew: "yes" })).toBe(false);
+    expect(validateSshShellArgs({ sessionId: "sess_1", label: 123 })).toBe(false);
+  });
+});
+
+describe("validateSshShellListArgs", () => {
+  it("accepts undefined, empty object, or optional sessionId string", () => {
+    expect(validateSshShellListArgs(undefined)).toBe(true);
+    expect(validateSshShellListArgs({})).toBe(true);
+    expect(validateSshShellListArgs({ sessionId: "sess_1" })).toBe(true);
+    expect(validateSshShellListArgs({ sessionId: 123 })).toBe(false);
+    expect(validateSshShellListArgs("bad")).toBe(false);
   });
 });
 
@@ -237,8 +255,10 @@ describe("validateSshShellWriteArgs", () => {
     expect(validateSshShellWriteArgs({ shellId: "sh_1", inputBase64: "bHMgLWxhCg==" })).toBe(true);
   });
 
-  it("accepts missing shellId (defaults to active shell)", () => {
-    expect(validateSshShellWriteArgs({ input: "ls" })).toBe(true);
+  it("rejects missing or blank shellId", () => {
+    expect(validateSshShellWriteArgs({ input: "ls" })).toBe(false);
+    expect(validateSshShellWriteArgs({ shellId: "", input: "ls" })).toBe(false);
+    expect(validateSshShellWriteArgs({ shellId: "   ", input: "ls" })).toBe(false);
   });
 
   it("rejects missing both input and inputBase64", () => {
@@ -269,17 +289,32 @@ describe("validateSshShellReadArgs", () => {
   it("accepts optional params", () => {
     expect(validateSshShellReadArgs({ shellId: "sh_1", waitMs: 500, expect: "root@", stripAnsi: true })).toBe(true);
   });
+
+  it("rejects missing or blank shellId", () => {
+    expect(validateSshShellReadArgs({})).toBe(false);
+    expect(validateSshShellReadArgs({ shellId: "  " })).toBe(false);
+  });
 });
 
 describe("validateSshShellResizeArgs", () => {
   it("accepts shellId", () => {
     expect(validateSshShellResizeArgs({ shellId: "sh_1" })).toBe(true);
   });
+
+  it("rejects missing or blank shellId", () => {
+    expect(validateSshShellResizeArgs({})).toBe(false);
+    expect(validateSshShellResizeArgs({ shellId: "" })).toBe(false);
+  });
 });
 
 describe("validateSshShellCloseArgs", () => {
   it("accepts shellId", () => {
     expect(validateSshShellCloseArgs({ shellId: "sh_1" })).toBe(true);
+  });
+
+  it("rejects missing or blank shellId", () => {
+    expect(validateSshShellCloseArgs({})).toBe(false);
+    expect(validateSshShellCloseArgs({ shellId: "" })).toBe(false);
   });
 });
 

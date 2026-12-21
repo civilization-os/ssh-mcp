@@ -126,6 +126,18 @@ describe("MCP handlers", () => {
     await expect(handleMcpToolCall("ssh_shell_write", {}, 12222)).rejects.toMatchObject({
       code: ErrorCode.InvalidParams,
     });
+    await expect(handleMcpToolCall("ssh_shell_write", { input: "ls" }, 12222)).rejects.toMatchObject({
+      code: ErrorCode.InvalidParams,
+    });
+    await expect(handleMcpToolCall("ssh_shell_read", {}, 12222)).rejects.toMatchObject({
+      code: ErrorCode.InvalidParams,
+    });
+    await expect(handleMcpToolCall("ssh_shell_resize", {}, 12222)).rejects.toMatchObject({
+      code: ErrorCode.InvalidParams,
+    });
+    await expect(handleMcpToolCall("ssh_shell_close", {}, 12222)).rejects.toMatchObject({
+      code: ErrorCode.InvalidParams,
+    });
   });
 
   it("handles ssh_web_start safely under Desktop-managed mode and wraps downstream errors", async () => {
@@ -213,5 +225,36 @@ describe("MCP handlers", () => {
     const deletedRes = await handleMcpToolCall("ssh_group_delete", { groupId: "grp-ai-1" }, 12222);
     expect(deleteGroupAndUnassignSessions).toHaveBeenCalledWith("grp-ai-1");
     expect(deletedRes.content[0].text).toContain("moved to ungrouped");
+  });
+
+  it("passes enforceListCheck to handleShellCreate and forwards sessionId filter to handleShellList", async () => {
+    const handleShellCreate = vi.fn().mockResolvedValue({
+      content: [{ type: "text", text: "Interactive shell created: sh_1" }],
+    });
+    const handleShellList = vi.fn().mockResolvedValue({
+      content: [{ type: "text", text: "No active interactive shells for session 'sess-1'" }],
+    });
+
+    vi.doMock("./shell.js", () => ({
+      handleShellCreate,
+      handleShellWrite: vi.fn(),
+      handleShellRead: vi.fn(),
+      handleShellResize: vi.fn(),
+      handleShellClose: vi.fn(),
+      handleShellList,
+      cleanShellsBySession: vi.fn(),
+      listActiveShells: vi.fn(() => []),
+    }));
+
+    const { handleMcpToolCall } = await import("./mcp.js");
+
+    await handleMcpToolCall("ssh_shell", { sessionId: "sess-1", createNew: true, label: "deploy" }, 12222);
+    expect(handleShellCreate).toHaveBeenCalledWith(
+      { sessionId: "sess-1", createNew: true, label: "deploy" },
+      { enforceListCheck: true }
+    );
+
+    await handleMcpToolCall("ssh_shell_list", { sessionId: "sess-1" }, 12222);
+    expect(handleShellList).toHaveBeenCalledWith({ sessionId: "sess-1" });
   });
 });

@@ -1615,7 +1615,12 @@ export default function App() {
               <div style={{ width: secondaryPane ? `${splitWidth}%` : "100%", height: "100%", overflow: "hidden", display: "flex", flexDirection: "column" }}>
                 <div style={{ display: "flex", flexDirection: "column", height: "100%", width: "100%", overflow: "hidden", position: "relative" }}>
                   <div style={{ display: activeTab === "terminal" && selectedSessionId ? "flex" : "none", flex: 1, height: "100%", width: "100%", overflow: "hidden", flexDirection: "column" }}>
-                    {effectiveActiveShellId ? (
+                    {effectiveActiveShellId ? (() => {
+                      const activeSession = sessions.find(s => s.id === selectedSessionId) ?? null;
+                      const activeGroup = activeSession?.groupId
+                        ? groups.find(g => g.id === activeSession.groupId) ?? null
+                        : null;
+                      return (
                       <Suspense fallback={<div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", color: "hsl(var(--muted-foreground))", fontSize: "12px" }}>{lang === "zh" ? "正在加载终端模块..." : "Loading terminal..."}</div>}>
                         <TerminalPanel
                           wsBase={WS_BASE}
@@ -1624,6 +1629,10 @@ export default function App() {
                           themeId={themeId}
                           shells={filteredShells}
                           activeShellId={effectiveActiveShellId}
+                          sessionId={activeSession?.id ?? selectedSessionId}
+                          sessionLabel={activeSession?.label ?? null}
+                          groupId={activeSession?.groupId ?? null}
+                          groupName={activeGroup?.name ?? null}
                           isTerminalTabActive={activeTab === "terminal"}
                           onSelectShell={setActiveShellId}
                           onCloseShell={handleCloseShell}
@@ -1634,7 +1643,8 @@ export default function App() {
                           onToggleMaximize={() => setTerminalMaximized(prev => !prev)}
                         />
                       </Suspense>
-                    ) : (
+                      );
+                    })() : (
                       <div style={{ display: "flex", flex: 1, alignItems: "center", justifyContent: "center" }}>
                         <div className="shadcn-card terminal-welcome-screen" style={{ padding: "40px", maxWidth: "480px", textAlign: "center", margin: "20px" }}>
                           <div style={{

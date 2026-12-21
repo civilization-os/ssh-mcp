@@ -60,7 +60,8 @@ The app renders the original SSH byte stream with xterm.js. MCP reads process th
 - `inputBase64` for escape-free script inputs (bypasses multi-layer JSON/Bash quote and backslash corruption);
 - composite write mode in `ssh_shell_write` (pass `waitMs` or `expect` to wait and return output directly in a single tool call);
 - compact incremental responses in `ssh_shell_read` (omits full `screen` snapshots and echoed input by default to reduce context overhead and avoid client-side truncation);
-- auto-fallback for omitted `shellId` (automatically targets the most recent active shell);
+- explicit `shellId` required for all shell operations (`ssh_shell_write`, `ssh_shell_read`, `ssh_shell_resize`, `ssh_shell_close`) to prevent cross-talk when multiple models or sessions run concurrently;
+- session-scoped PTY review guard for MCP: `ssh_shell_list` supports optional `sessionId` filtering, and when a session already has active PTYs, `ssh_shell` rejects creation until existing PTYs are reviewed and `createNew: true` (with optional `label`) is passed within the 60s review window;
 - accurate `expect` regex matching against real program output (`programOutput`);
 - on-demand views via `includeScreen`, `includeEcho`, `tailLines`, and `peek`.
 
@@ -222,7 +223,7 @@ ui/src/                  # React Desktop renderer
 
 ## Releases
 
-A tag such as `v2.6.1` must match the version in `package.json`. The Desktop Release workflow validates the version, runs type checks and tests, builds the Windows NSIS installer, and publishes the installer, block map, and `latest.yml` required by the in-app updater.
+A tag such as `v2.6.2` must match the version in `package.json`. The Desktop Release workflow validates the version, runs type checks and tests, builds the Windows NSIS installer, and publishes the installer, block map, and `latest.yml` required by the in-app updater.
 
 ## Contributing and security
 

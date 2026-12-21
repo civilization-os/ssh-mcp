@@ -42,24 +42,28 @@ export interface TerminalShellItem {
   keepAlive?: boolean;
 }
 
+type SnippetScope = "global" | "group" | "session";
+
 interface QuickSnippet {
   id: string;
   label: string;
   cmd: string;
+  scope: SnippetScope;
+  scopeId?: string;
 }
 
 const DEFAULT_SNIPPETS: QuickSnippet[] = [
-  { id: "ls", label: "ls -lah", cmd: "ls -lah" },
-  { id: "clear", label: "clear", cmd: "clear" },
-  { id: "top", label: "htop / top", cmd: "top" },
-  { id: "df", label: "df -h", cmd: "df -h" },
-  { id: "free", label: "free -m", cmd: "free -m" },
-  { id: "ps", label: "ps aux", cmd: "ps aux" },
-  { id: "docker", label: "docker ps", cmd: "docker ps" },
-  { id: "ip", label: "ip a", cmd: "ip a" },
-  { id: "ss", label: "netstat / ss", cmd: "netstat -tulnp 2>/dev/null || ss -tulnp" },
-  { id: "git", label: "git status", cmd: "git status" },
-  { id: "exit", label: "exit", cmd: "exit" },
+  { id: "ls", label: "ls -lah", cmd: "ls -lah", scope: "global" },
+  { id: "clear", label: "clear", cmd: "clear", scope: "global" },
+  { id: "top", label: "htop / top", cmd: "top", scope: "global" },
+  { id: "df", label: "df -h", cmd: "df -h", scope: "global" },
+  { id: "free", label: "free -m", cmd: "free -m", scope: "global" },
+  { id: "ps", label: "ps aux", cmd: "ps aux", scope: "global" },
+  { id: "docker", label: "docker ps", cmd: "docker ps", scope: "global" },
+  { id: "ip", label: "ip a", cmd: "ip a", scope: "global" },
+  { id: "ss", label: "netstat / ss", cmd: "netstat -tulnp 2>/dev/null || ss -tulnp", scope: "global" },
+  { id: "git", label: "git status", cmd: "git status", scope: "global" },
+  { id: "exit", label: "exit", cmd: "exit", scope: "global" },
 ];
 
 const STORAGE_FONT_SIZE = "ssh-mcp-term-fontsize";
@@ -158,10 +162,22 @@ function loadStoredSnippets(): QuickSnippet[] {
     if (!raw) return DEFAULT_SNIPPETS;
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
-      return parsed.filter(
-        (item): item is QuickSnippet =>
-          Boolean(item && typeof item.id === "string" && typeof item.label === "string" && typeof item.cmd === "string")
-      );
+      const result: QuickSnippet[] = [];
+      for (const item of parsed) {
+        if (!item || typeof item.id !== "string" || typeof item.label !== "string" || typeof item.cmd !== "string") {
+          continue;
+        }
+        const scope: SnippetScope =
+          item.scope === "group" || item.scope === "session" || item.scope === "global"
+            ? item.scope
+            : "global";
+        if (scope === "global") {
+          result.push({ id: item.id, label: item.label, cmd: item.cmd, scope: "global" });
+        } else if (typeof item.scopeId === "string" && item.scopeId.trim().length > 0) {
+          result.push({ id: item.id, label: item.label, cmd: item.cmd, scope, scopeId: item.scopeId });
+        }
+      }
+      return result;
     }
   } catch {
     // ignore storage errors
@@ -816,6 +832,10 @@ export interface TerminalPanelProps {
   themeId: ThemeId;
   shells: TerminalShellItem[];
   activeShellId: string;
+  sessionId?: string;
+  sessionLabel?: string | null;
+  groupId?: string | null;
+  groupName?: string | null;
   isTerminalTabActive: boolean;
   onSelectShell: (id: string) => void;
   onCloseShell: (id: string) => void;
@@ -832,6 +852,10 @@ export function TerminalPanel({
   themeId,
   shells,
   activeShellId,
+  sessionId,
+  sessionLabel,
+  groupId,
+  groupName,
   isTerminalTabActive,
   onSelectShell,
   onCloseShell,
@@ -868,6 +892,12 @@ export function TerminalPanel({
   const [showAddSnippet, setShowAddSnippet] = useState(false);
   const [newSnippetLabel, setNewSnippetLabel] = useState("");
   const [newSnippetCmd, setNewSnippetCmd] = useState("");
+  const [newSnippetScope, setNewSnippetScope] = useState<SnippetScope>("global");
+  const [pendingDeleteSnippetId, setPendingDeleteSnippetId] = useState<string | null>(null);
+  const [pendingResetSnippets, setPendingResetSnippets] = useState(false);
+  const pendingDeleteTimerRef = useRef<number | null>(null);
+  const pendingResetTimerRef = useRef<number | null>(null);
+  const quickCmdsBarRef = useRef<HTMLDivElement>(null);
   const [customCmdInput, setCustomCmdInput] = useState("");
 
   const [showHighlightMenu, setShowHighlightMenu] = useState(false);
@@ -944,6 +974,46 @@ export function TerminalPanel({
     saveStorageItem(STORAGE_SNIPPETS, JSON.stringify(snippets));
   }, [snippets, saveStorageItem]);
 
+  const clearPendingSnippetActions = useCallback(() => {
+    if (pendingDeleteTimerRef.current !== null) {
+      window.clearTimeout(pendingDeleteTimerRef.current);
+      pendingDeleteTimerRef.current = null;
+    }
+    if (pendingResetTimerRef.current !== null) {
+      window.clearTimeout(pendingResetTimerRef.current);
+      pendingResetTimerRef.current = null;
+    }
+    setPendingDeleteSnippetId(null);
+    setPendingResetSnippets(false);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (pendingDeleteTimerRef.current !== null) window.clearTimeout(pendingDeleteTimerRef.current);
+      if (pendingResetTimerRef.current !== null) window.clearTimeout(pendingResetTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    setNewSnippetScope(prev => {
+      if (prev === "group" && !groupId) return "global";
+      if (prev === "session" && !sessionId) return "global";
+      return prev;
+    });
+    clearPendingSnippetActions();
+  }, [groupId, sessionId, clearPendingSnippetActions]);
+
+  useEffect(() => {
+    if (!pendingDeleteSnippetId && !pendingResetSnippets) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (quickCmdsBarRef.current && !quickCmdsBarRef.current.contains(e.target as Node)) {
+        clearPendingSnippetActions();
+      }
+    };
+    window.addEventListener("mousedown", onMouseDown);
+    return () => window.removeEventListener("mousedown", onMouseDown);
+  }, [pendingDeleteSnippetId, pendingResetSnippets, clearPendingSnippetActions]);
+
   useEffect(() => {
     if (!showMoreMenu && !showHighlightMenu) return;
     const onMouseDown = (e: MouseEvent) => {
@@ -962,6 +1032,10 @@ export function TerminalPanel({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (pendingDeleteSnippetId || pendingResetSnippets) {
+          clearPendingSnippetActions();
+          return;
+        }
         if (searchOpen) {
           setSearchOpen(false);
           paneHandlesRef.current[activeShellId]?.clearSearch();
@@ -975,7 +1049,7 @@ export function TerminalPanel({
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeShellId, isMaximized, onToggleMaximize, searchOpen]);
+  }, [activeShellId, clearPendingSnippetActions, isMaximized, onToggleMaximize, pendingDeleteSnippetId, pendingResetSnippets, searchOpen]);
 
   const buildSearchOptions = useCallback(
     (incremental = false): ISearchOptions => {
@@ -1086,13 +1160,97 @@ export function TerminalPanel({
     const label = newSnippetLabel.trim();
     const cmd = newSnippetCmd.trim();
     if (!cmd) return;
+    const effectiveScope: SnippetScope =
+      newSnippetScope === "group" && groupId
+        ? "group"
+        : newSnippetScope === "session" && sessionId
+          ? "session"
+          : "global";
+    const scopeId =
+      effectiveScope === "group"
+        ? groupId ?? undefined
+        : effectiveScope === "session"
+          ? sessionId ?? undefined
+          : undefined;
     setSnippets(prev => [
       ...prev,
-      { id: `custom_${Date.now()}`, label: label || cmd, cmd },
+      {
+        id: `custom_${Date.now()}`,
+        label: label || cmd,
+        cmd,
+        scope: effectiveScope,
+        ...(scopeId ? { scopeId } : {}),
+      },
     ]);
     setNewSnippetLabel("");
     setNewSnippetCmd("");
     setShowAddSnippet(false);
+  };
+
+  const handleSnippetDeleteClick = (snippetId: string) => {
+    if (pendingDeleteSnippetId === snippetId) {
+      setSnippets(prev => prev.filter(s => s.id !== snippetId));
+      clearPendingSnippetActions();
+      return;
+    }
+    if (pendingResetTimerRef.current !== null) {
+      window.clearTimeout(pendingResetTimerRef.current);
+      pendingResetTimerRef.current = null;
+    }
+    setPendingResetSnippets(false);
+    if (pendingDeleteTimerRef.current !== null) {
+      window.clearTimeout(pendingDeleteTimerRef.current);
+    }
+    setPendingDeleteSnippetId(snippetId);
+    pendingDeleteTimerRef.current = window.setTimeout(() => {
+      setPendingDeleteSnippetId(null);
+      pendingDeleteTimerRef.current = null;
+    }, 3000);
+  };
+
+  const handleResetSnippetsClick = () => {
+    if (pendingResetSnippets) {
+      // Only reset global defaults; keep group and session snippets intact.
+      setSnippets(prev => [
+        ...DEFAULT_SNIPPETS,
+        ...prev.filter(s => s.scope !== "global"),
+      ]);
+      clearPendingSnippetActions();
+      showToast(lang === "zh" ? "✓ 已恢复全局默认快捷命令" : "✓ Global default snippets restored");
+      return;
+    }
+    if (pendingDeleteTimerRef.current !== null) {
+      window.clearTimeout(pendingDeleteTimerRef.current);
+      pendingDeleteTimerRef.current = null;
+    }
+    setPendingDeleteSnippetId(null);
+    if (pendingResetTimerRef.current !== null) {
+      window.clearTimeout(pendingResetTimerRef.current);
+    }
+    setPendingResetSnippets(true);
+    pendingResetTimerRef.current = window.setTimeout(() => {
+      setPendingResetSnippets(false);
+      pendingResetTimerRef.current = null;
+    }, 3000);
+  };
+
+  const globalSnippets = snippets.filter(s => s.scope === "global");
+  const groupSnippets = groupId ? snippets.filter(s => s.scope === "group" && s.scopeId === groupId) : [];
+  const sessionSnippets = sessionId ? snippets.filter(s => s.scope === "session" && s.scopeId === sessionId) : [];
+  const snippetGroups: { scope: SnippetScope; items: QuickSnippet[] }[] = [
+    { scope: "global" as const, items: globalSnippets },
+    { scope: "group" as const, items: groupSnippets },
+    { scope: "session" as const, items: sessionSnippets },
+  ].filter(g => g.items.length > 0);
+
+  const getSnippetScopeBadge = (scope: SnippetScope): string => {
+    if (scope === "group") {
+      return `[${t("terminalSnippetScopeGroup")}${groupName ? `: ${groupName}` : ""}]`;
+    }
+    if (scope === "session") {
+      return `[${t("terminalSnippetScopeSession")}${sessionLabel ? `: ${sessionLabel}` : ""}]`;
+    }
+    return `[${t("terminalSnippetScopeGlobal")}]`;
   };
 
   const handleCustomCmdSubmit = (e: React.FormEvent) => {
@@ -1568,34 +1726,62 @@ export function TerminalPanel({
         </div>
       </div>
 
-      {/* Collapsible Custom Snippets Bar */}
+      {/* Collapsible Custom Snippets Bar (Global | Group | Session) */}
       {showQuickCmds && (
-        <div className="terminal-quick-cmds-bar">
+        <div className="terminal-quick-cmds-bar" ref={quickCmdsBarRef}>
           <div className="terminal-quick-chips">
-            {snippets.map(item => (
-              <span key={item.id} className="terminal-cmd-chip-wrap">
-                <button
-                  type="button"
-                  onClick={(e) => handleSendQuickCommand(item.cmd, e.shiftKey)}
-                  className="terminal-cmd-chip"
-                  title={`${item.cmd}\n(${t("terminalSnippetHint")})`}
-                >
-                  {item.label}
-                </button>
-                <button
-                  type="button"
-                  className="terminal-cmd-chip-del"
-                  onClick={() => setSnippets(prev => prev.filter(s => s.id !== item.id))}
-                  title={t("sftpDelete")}
-                  aria-label={t("sftpDelete")}
-                >
-                  <X size={10} />
-                </button>
-              </span>
+            {snippetGroups.map((group, groupIdx) => (
+              <React.Fragment key={group.scope}>
+                {groupIdx > 0 && <span className="terminal-cmd-scope-divider" aria-hidden="true" />}
+                {group.items.map(item => {
+                  const isConfirming = pendingDeleteSnippetId === item.id;
+                  return (
+                    <span
+                      key={item.id}
+                      className={`terminal-cmd-chip-wrap is-scope-${item.scope}${isConfirming ? " is-confirm-delete" : ""}`}
+                    >
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          if (isConfirming) {
+                            clearPendingSnippetActions();
+                            return;
+                          }
+                          handleSendQuickCommand(item.cmd, e.shiftKey);
+                        }}
+                        className="terminal-cmd-chip"
+                        title={`${getSnippetScopeBadge(item.scope)} ${item.cmd}\n(${t("terminalSnippetHint")})`}
+                      >
+                        <span className="terminal-cmd-scope-dot" aria-hidden="true" />
+                        <span>{item.label}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={`terminal-cmd-chip-del${isConfirming ? " is-confirming" : ""}`}
+                        onClick={() => handleSnippetDeleteClick(item.id)}
+                        title={isConfirming ? t("terminalDeleteSnippetConfirm") : t("sftpDelete")}
+                        aria-label={isConfirming ? t("terminalDeleteSnippetConfirm") : t("sftpDelete")}
+                      >
+                        {isConfirming ? (
+                          <>
+                            <Trash2 size={9} />
+                            <span>{t("terminalDeleteSnippetConfirm")}</span>
+                          </>
+                        ) : (
+                          <X size={10} />
+                        )}
+                      </button>
+                    </span>
+                  );
+                })}
+              </React.Fragment>
             ))}
             <button
               type="button"
-              onClick={() => setShowAddSnippet(prev => !prev)}
+              onClick={() => {
+                clearPendingSnippetActions();
+                setShowAddSnippet(prev => !prev);
+              }}
               className="terminal-cmd-chip terminal-cmd-add-btn"
               title={t("terminalAddSnippet")}
             >
@@ -1604,11 +1790,12 @@ export function TerminalPanel({
             </button>
             <button
               type="button"
-              onClick={() => setSnippets(DEFAULT_SNIPPETS)}
-              className="terminal-cmd-chip"
-              title={t("terminalResetSnippets")}
+              onClick={handleResetSnippetsClick}
+              className={`terminal-cmd-chip terminal-cmd-reset-btn${pendingResetSnippets ? " is-confirming" : ""}`}
+              title={`${t("terminalResetSnippets")} (${t("terminalResetSnippetsHint")})`}
             >
               <RotateCcw size={10} />
+              {pendingResetSnippets && <span>{t("terminalResetSnippetsConfirm")}</span>}
             </button>
           </div>
 
@@ -1629,6 +1816,38 @@ export function TerminalPanel({
 
       {showQuickCmds && showAddSnippet && (
         <form onSubmit={handleAddSnippet} className="terminal-snippet-creator">
+          <div className="terminal-snippet-scope-picker" role="group" aria-label="Snippet scope">
+            {(["global", "group", "session"] as const).map(scope => {
+              const disabled = (scope === "group" && !groupId) || (scope === "session" && !sessionId);
+              const labelText =
+                scope === "global"
+                  ? t("terminalSnippetScopeGlobal")
+                  : scope === "group"
+                    ? t("terminalSnippetScopeGroup")
+                    : t("terminalSnippetScopeSession");
+              const titleText =
+                scope === "group"
+                  ? groupId
+                    ? groupName || groupId
+                    : t("terminalSnippetScopeNoGroup")
+                  : scope === "session"
+                    ? sessionLabel || sessionId || ""
+                    : t("terminalSnippetScopeGlobal");
+              return (
+                <button
+                  key={scope}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => setNewSnippetScope(scope)}
+                  className={`terminal-snippet-scope-btn is-scope-${scope}${newSnippetScope === scope ? " is-active" : ""}`}
+                  title={titleText}
+                >
+                  <span className="terminal-cmd-scope-dot" aria-hidden="true" />
+                  <span>{labelText}</span>
+                </button>
+              );
+            })}
+          </div>
           <input
             type="text"
             value={newSnippetLabel}

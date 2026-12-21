@@ -1,7 +1,7 @@
 import { ClientChannel, PseudoTtyOptions } from "ssh2";
 import { getSession, resolveClient, touchSession } from "../session.js";
 import {
-  SshShellArgs, SshShellWriteArgs, SshShellReadArgs,
+  SshShellArgs, SshShellListArgs, SshShellWriteArgs, SshShellReadArgs,
   SshShellResizeArgs, SshShellCloseArgs, ToolResult,
 } from "../types.js";
 import { EventEmitter } from "events";
@@ -24,6 +24,7 @@ function safeTouchSession(sessionId: string): void {
 interface ShellSession {
   id: string;
   sessionId: string;
+  label?: string;
   channel: ClientChannel;
   buffer: string;
   closed: boolean;
@@ -73,10 +74,39 @@ function getProgramOutputSinceWrite(shell: ShellSession): string[] {
 }
 
 const shells = new Map<string, ShellSession>();
+const lastSessionShellListViewedAt = new Map<string, number>();
 let shellIdCounter = 0;
 const MAX_BUFFER_SIZE = 10 * 1024 * 1024; // 10MB per shell
 const MAX_SHELLS = 50; // hard limit for active shells to prevent resource exhaustion
 const CLOSED_SHELL_TTL_MS = 60 * 1000; // retain closed shell output briefly for final reads, then GC
+const SHELL_LIST_ACK_TTL_MS = 60 * 1000; // time window after listing a session's PTYs allowing createNew
+
+function markSessionShellsViewed(sessionId: string): void {
+  lastSessionShellListViewedAt.set(sessionId, Date.now());
+}
+
+function hasRecentSessionShellListView(sessionId: string): boolean {
+  const viewedAt = lastSessionShellListViewedAt.get(sessionId);
+  if (viewedAt === undefined) return false;
+  return Date.now() - viewedAt <= SHELL_LIST_ACK_TTL_MS;
+}
+
+function getActiveShellsForSession(sessionId: string): ShellSession[] {
+  const result: ShellSession[] = [];
+  for (const s of shells.values()) {
+    if (!s.closed && s.sessionId === sessionId) {
+      result.push(s);
+    }
+  }
+  return result;
+}
+
+function formatShellSummary(s: ShellSession): string {
+  const age = Math.floor((Date.now() - s.createdAt) / 1000);
+  const labelTag = s.label ? `  label: ${s.label}` : "";
+  const keepAliveTag = s.keepAlive ? "  [keepAlive]" : "";
+  return `  ${s.id}  session: ${s.sessionId}${labelTag}  ${s.closed ? "CLOSED" : "OPEN"}  (${age}s ago)${keepAliveTag}`;
+}
 
 function generateShellId(): string {
   return `sh_${Date.now()}_${++shellIdCounter}`;
@@ -239,11 +269,12 @@ export function resizeShell(shellId: string, cols: number, rows: number): boolea
 }
 
 export function listActiveShells() {
-  const result: { id: string; sessionId: string; closed: boolean; age: number; keepAlive: boolean }[] = [];
+  const result: { id: string; sessionId: string; label?: string; closed: boolean; age: number; keepAlive: boolean }[] = [];
   for (const shell of shells.values()) {
     result.push({
       id: shell.id,
       sessionId: shell.sessionId,
+      ...(shell.label ? { label: shell.label } : {}),
       closed: shell.closed,
       age: Math.floor((Date.now() - shell.createdAt) / 1000),
       keepAlive: !!shell.keepAlive
@@ -268,13 +299,50 @@ export function hasActiveShells(sessionId: string): boolean {
 
 // --- Handlers ---
 
-export async function handleShellCreate(args: SshShellArgs) {
+export interface ShellCreateOptions {
+  enforceListCheck?: boolean;
+}
+
+export async function handleShellCreate(args: SshShellArgs, options?: ShellCreateOptions) {
   let session = getSession(args.sessionId);
   if (!session) {
     return { content: [{ type: "text" as const, text: `Error: Session '${args.sessionId}' not found` }], isError: true };
   }
   if (session.type !== "ssh") {
     return { content: [{ type: "text" as const, text: `Error: Session '${args.sessionId}' is not an SSH session` }], isError: true };
+  }
+
+  // Enforce reviewing existing active PTYs for this session before creating another one (MCP callers).
+  if (options?.enforceListCheck) {
+    const existingActive = getActiveShellsForSession(args.sessionId);
+    if (existingActive.length > 0) {
+      const recentlyViewed = hasRecentSessionShellListView(args.sessionId);
+      if (!args.createNew || !recentlyViewed) {
+        // Record that the caller has now seen the current PTY list for this session,
+        // so retrying with createNew: true within the TTL window is guaranteed to succeed.
+        markSessionShellsViewed(args.sessionId);
+        const listLines = existingActive.map(formatShellSummary).join("\n");
+        const reason = !args.createNew
+          ? `Session '${args.sessionId}' already has ${existingActive.length} active PTY shell(s). Review the list below before creating another one.`
+          : `You must review the existing PTY shell(s) for session '${args.sessionId}' before passing createNew: true (list was not viewed recently).`;
+        return {
+          content: [{
+            type: "text" as const,
+            text: [
+              `Error: ${reason}`,
+              "",
+              `Active interactive shells for session '${args.sessionId}':`,
+              listLines,
+              "",
+              "Choose one of the following:",
+              "  1. Reuse YOUR existing shellId (do NOT reuse another agent/task's PTY to avoid mixing output).",
+              `  2. If you need a dedicated new PTY, call ssh_shell again with { sessionId: "${args.sessionId}", createNew: true, label: "<purpose>" } within 60s.`,
+            ].join("\n"),
+          }],
+          isError: true,
+        };
+      }
+    }
   }
 
   // Attempt auto-reconnect if client is not connected
@@ -346,9 +414,11 @@ export async function handleShellCreate(args: SshShellArgs) {
         return;
       }
 
+      const label = args.label?.trim() || undefined;
       const shell: ShellSession = {
         id: shellId,
         sessionId: args.sessionId,
+        ...(label ? { label } : {}),
         channel,
         buffer: "",
         closed: false,
@@ -433,6 +503,7 @@ export async function handleShellCreate(args: SshShellArgs) {
             text: [
               `Interactive shell created: ${shellId}`,
               `  Session: ${args.sessionId}`,
+              label ? `  Label: ${label}` : "",
               `  Terminal: ${term} ${cols}x${rows}`,
               snapshot.screenLines.length ? `\n${snapshot.screenLines.join("\n")}` : "",
             ].filter(Boolean).join("\n"),
@@ -444,36 +515,24 @@ export async function handleShellCreate(args: SshShellArgs) {
   });
 }
 
-export function resolveShell(shellId?: string): { shell?: ShellSession; error?: ToolResult } {
-  if (shellId) {
-    const shell = shells.get(shellId);
-    if (!shell) {
-      return {
-        error: { content: [{ type: "text" as const, text: `Error: Shell '${shellId}' not found` }], isError: true },
-      };
-    }
-    return { shell };
-  }
-
-  // Fallback to the most recently created or used active (non-closed) shell
-  let latest: ShellSession | undefined;
-  for (const s of shells.values()) {
-    if (s.closed) continue;
-    if (!latest || (s.lastUsedAt ?? s.createdAt) > (latest.lastUsedAt ?? latest.createdAt)) {
-      latest = s;
-    }
-  }
-
-  if (!latest) {
+export function resolveShell(shellId: string): { shell?: ShellSession; error?: ToolResult } {
+  const normalizedShellId = typeof shellId === "string" ? shellId.trim() : "";
+  if (!normalizedShellId) {
     return {
       error: {
-        content: [{ type: "text" as const, text: "Error: No active interactive shell found. Please create one with ssh_shell first." }],
+        content: [{ type: "text" as const, text: "Error: shellId is required. Pass the explicit shellId returned by ssh_shell (or ssh_shell_list)." }],
         isError: true,
       },
     };
   }
 
-  return { shell: latest };
+  const shell = shells.get(normalizedShellId);
+  if (!shell) {
+    return {
+      error: { content: [{ type: "text" as const, text: `Error: Shell '${normalizedShellId}' not found` }], isError: true },
+    };
+  }
+  return { shell };
 }
 
 async function executeShellRead(shell: ShellSession, args: SshShellReadArgs): Promise<ToolResult> {
@@ -720,18 +779,39 @@ export async function handleShellClose(args: SshShellCloseArgs): Promise<ToolRes
   };
 }
 
-export async function handleShellList() {
+export async function handleShellList(args?: SshShellListArgs) {
+  const filterSessionId = args?.sessionId?.trim();
+  if (filterSessionId) {
+    markSessionShellsViewed(filterSessionId);
+    const matched = Array.from(shells.values()).filter((s) => s.sessionId === filterSessionId);
+    if (matched.length === 0) {
+      return { content: [{ type: "text" as const, text: `No active interactive shells for session '${filterSessionId}'` }] };
+    }
+    const lines = matched.map(formatShellSummary);
+    return {
+      content: [{
+        type: "text" as const,
+        text: `Interactive shells for session '${filterSessionId}':\n${lines.join("\n")}`,
+      }],
+    };
+  }
+
   if (shells.size === 0) {
     return { content: [{ type: "text" as const, text: "No active interactive shells" }] };
   }
+  const seenSessions = new Set<string>();
   const lines = Array.from(shells.values()).map((s) => {
-    const age = Math.floor((Date.now() - s.createdAt) / 1000);
-    return `  ${s.id}  session: ${s.sessionId}  ${s.closed ? "CLOSED" : "OPEN"}  (${age}s ago)`;
+    seenSessions.add(s.sessionId);
+    return formatShellSummary(s);
   });
+  for (const sid of seenSessions) {
+    markSessionShellsViewed(sid);
+  }
   return { content: [{ type: "text" as const, text: `Interactive shells:\n${lines.join("\n")}` }] };
 }
 
 export function closeShellsForSession(sessionId: string): void {
+  lastSessionShellListViewedAt.delete(sessionId);
   for (const [shellId, shell] of shells) {
     if (shell.sessionId === sessionId) {
       if (shell.heartbeatTimer) clearInterval(shell.heartbeatTimer);
@@ -760,6 +840,7 @@ export function closeShellsForSession(sessionId: string): void {
 }
 
 export function closeAllShells(): void {
+  lastSessionShellListViewedAt.clear();
   for (const [shellId, shell] of shells) {
     if (shell.heartbeatTimer) clearInterval(shell.heartbeatTimer);
     if (shell.gcTimer) {

@@ -30,9 +30,9 @@ function readPackageVersion(): string {
     const __dirname = path.dirname(fileURLToPath(import.meta.url));
     const pkgPath = path.join(__dirname, "..", "package.json");
     const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8")) as { version?: string };
-    return pkg.version || "2.6.1";
+    return pkg.version || "2.6.2";
   } catch {
-    return "2.6.1";
+    return "2.6.2";
   }
 }
 
@@ -507,7 +507,7 @@ const TOOL_CATALOG = [
     },
     {
       name: "ssh_shell",
-      description: "Create an interactive PTY shell session on a remote server. Returns a shellId. TIP: You can omit shellId in subsequent write/read calls to automatically use the most recent active shell.",
+      description: "Create an interactive PTY shell session on a remote server. Returns a shellId. Always pass this explicit shellId in subsequent write/read/resize/close calls to avoid mixing output across concurrent agents or sessions. If the session already has active PTYs, you must review them first (via ssh_shell_list or the list returned in the rejection error) and then pass createNew: true (recommended with label) to create a dedicated new PTY.",
       inputSchema: {
         type: "object",
         properties: {
@@ -516,17 +516,19 @@ const TOOL_CATALOG = [
           rows: { type: "number", description: "Terminal rows (default: 30)" },
           term: { type: "string", description: "Terminal type (default: xterm)" },
           keepAlive: { type: "boolean", description: "If true, send periodic heartbeats to prevent shell timeout (TMOUT)" },
+          createNew: { type: "boolean", description: "Set true to confirm creating a new dedicated PTY after reviewing the session's existing active PTYs (within the 60s review window)" },
+          label: { type: "string", description: "Optional human-readable label/purpose for this PTY (e.g. 'agent-a-deploy', 'tail-nginx') shown in ssh_shell_list" },
         },
         required: ["sessionId"],
       },
     },
     {
       name: "ssh_shell_write",
-      description: "Write input to an interactive shell.\n\nQuick examples:\n  {input: \"ls -la\"}                 -> send command with auto newline\n  {input: \"npm i\", expect: \"DONE\"}  -> write and wait for output in a single call\n  {input: \"cat /log\", waitMs: 500}  -> write, wait 500ms of silence, and return output\n  {inputBase64: \"...\", waitMs: 500} -> escape-free script input (safe for awk/quotes/$)\n\nFeatures:\n1. Defaults to the most recent active shell when shellId is omitted.\n2. Composite mode: pass expect or waitMs to wait for completion and return output directly without a separate read.\n3. inputBase64: decodes Base64 input directly to avoid JSON/Bash quote and backslash escaping issues.\n4. raw: true disables auto-appending a newline (for interactive keys such as Ctrl+C or password prompts).",
+      description: "Write input to an interactive shell.\n\nQuick examples:\n  {shellId, input: \"ls -la\"}                 -> send command with auto newline\n  {shellId, input: \"npm i\", expect: \"DONE\"}  -> write and wait for output in a single call\n  {shellId, input: \"cat /log\", waitMs: 500}  -> write, wait 500ms of silence, and return output\n  {shellId, inputBase64: \"...\", waitMs: 500} -> escape-free script input (safe for awk/quotes/$)\n\nFeatures:\n1. shellId is required to prevent cross-talk when multiple models or sessions run concurrently.\n2. Composite mode: pass expect or waitMs to wait for completion and return output directly without a separate read.\n3. inputBase64: decodes Base64 input directly to avoid JSON/Bash quote and backslash escaping issues.\n4. raw: true disables auto-appending a newline (for interactive keys such as Ctrl+C or password prompts).",
       inputSchema: {
         type: "object",
         properties: {
-          shellId: { type: "string", description: "Shell ID from ssh_shell (optional: defaults to the most recent active shell)" },
+          shellId: { type: "string", description: "Required shell ID from ssh_shell (or ssh_shell_list)" },
           input: { type: "string", description: "Text/command to write to shell stdin (auto appends newline if missing unless raw=true)" },
           expect: { type: "string", description: "Wait until this regex pattern appears in output after writing, then return output directly (composite write+read mode)" },
           waitMs: { type: "number", description: "Wait for N ms of silence after writing and directly return output" },
@@ -537,15 +539,16 @@ const TOOL_CATALOG = [
           includeScreen: { type: "boolean", description: "Include full terminal screen snapshot in the returned output (default: false)" },
           includeEcho: { type: "boolean", description: "Include echoed input command lines in output (default: false)" },
         },
+        required: ["shellId"],
       },
     },
     {
       name: "ssh_shell_read",
-      description: "Read output from an interactive shell as a rendered terminal.\n\nQuick examples:\n  {shellId}                     -> read incremental output (compact by default)\n  {shellId, expect:\"DONE\"}      -> wait for command completion instead of polling\n  {shellId, tailLines:20}       -> limit to last 20 lines\n  {shellId, peek:true}          -> inspect full screen snapshot without advancing cursor\n\nFeatures:\n1. Defaults to the most recent active shell when shellId is omitted.\n2. Compact by default: returns net program output (with echoed command stripped) and omits full screen snapshots and inputEcho unless requested.\n3. Pass includeScreen: true or peek: true when you need the full rendered terminal screen.",
+      description: "Read output from an interactive shell as a rendered terminal.\n\nQuick examples:\n  {shellId}                     -> read incremental output (compact by default)\n  {shellId, expect:\"DONE\"}      -> wait for command completion instead of polling\n  {shellId, tailLines:20}       -> limit to last 20 lines\n  {shellId, peek:true}          -> inspect full screen snapshot without advancing cursor\n\nFeatures:\n1. shellId is required to prevent cross-talk when multiple models or sessions run concurrently.\n2. Compact by default: returns net program output (with echoed command stripped) and omits full screen snapshots and inputEcho unless requested.\n3. Pass includeScreen: true or peek: true when you need the full rendered terminal screen.",
       inputSchema: {
         type: "object",
         properties: {
-          shellId: { type: "string", description: "Shell ID from ssh_shell (optional: defaults to the most recent active shell)" },
+          shellId: { type: "string", description: "Required shell ID from ssh_shell (or ssh_shell_list)" },
           maxLength: { type: "number", description: "Max bytes to return (default: 50000)" },
           clear: { type: "boolean", description: "Clear the buffer and reset the incremental baseline after reading (default: false)" },
           waitMs: { type: "number", description: "Wait for N ms of silence before returning (e.g. 500 = wait until output stops)" },
@@ -557,6 +560,7 @@ const TOOL_CATALOG = [
           includeEcho: { type: "boolean", description: "Include echoed input command lines (default: false)" },
           stripAnsi: { type: "boolean", description: "Deprecated; control sequences are always interpreted by virtual terminal" },
         },
+        required: ["shellId"],
       },
     },
     {
@@ -565,10 +569,11 @@ const TOOL_CATALOG = [
       inputSchema: {
         type: "object",
         properties: {
-          shellId: { type: "string", description: "Shell ID from ssh_shell (optional: defaults to recent active shell)" },
+          shellId: { type: "string", description: "Required shell ID from ssh_shell (or ssh_shell_list)" },
           cols: { type: "number", description: "Terminal columns (default: 120)" },
           rows: { type: "number", description: "Terminal rows (default: 30)" },
         },
+        required: ["shellId"],
       },
     },
     {
@@ -577,14 +582,20 @@ const TOOL_CATALOG = [
       inputSchema: {
         type: "object",
         properties: {
-          shellId: { type: "string", description: "Shell ID from ssh_shell (optional: defaults to recent active shell)" },
+          shellId: { type: "string", description: "Required shell ID from ssh_shell (or ssh_shell_list)" },
         },
+        required: ["shellId"],
       },
     },
     {
       name: "ssh_shell_list",
-      description: "List all active interactive shell sessions.",
-      inputSchema: { type: "object", properties: {} },
+      description: "List active interactive shell sessions. Optionally filter by sessionId to inspect existing PTYs under a session before creating a new one (refreshes the 60s review window for ssh_shell with createNew: true).",
+      inputSchema: {
+        type: "object",
+        properties: {
+          sessionId: { type: "string", description: "Optional session ID to filter active PTY shells for a specific session" },
+        },
+      },
     },
 ];
 

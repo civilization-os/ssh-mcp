@@ -295,10 +295,16 @@ export interface SshShellArgs {
   rows?: number;
   term?: string;
   keepAlive?: boolean;
+  createNew?: boolean;
+  label?: string;
+}
+
+export interface SshShellListArgs {
+  sessionId?: string;
 }
 
 export interface SshShellWriteArgs {
-  shellId?: string;
+  shellId: string;
   input?: string;
   inputBase64?: string;
   raw?: boolean;
@@ -311,7 +317,7 @@ export interface SshShellWriteArgs {
 }
 
 export interface SshShellReadArgs {
-  shellId?: string;
+  shellId: string;
   maxLength?: number;
   clear?: boolean;
   waitMs?: number;
@@ -325,13 +331,13 @@ export interface SshShellReadArgs {
 }
 
 export interface SshShellResizeArgs {
-  shellId?: string;
+  shellId: string;
   cols?: number;
   rows?: number;
 }
 
 export interface SshShellCloseArgs {
-  shellId?: string;
+  shellId: string;
 }
 
 // --- Validation helpers ---
@@ -441,7 +447,22 @@ export function validateSshDiskUsageArgs(_args: unknown): _args is SshDiskUsageA
 }
 
 export function validateSshShellArgs(args: unknown): args is SshShellArgs {
-  return isRecord(args) && typeof args.sessionId === "string";
+  if (!isRecord(args) || typeof args.sessionId !== "string" || args.sessionId.trim().length === 0) {
+    return false;
+  }
+  if (args.createNew !== undefined && typeof args.createNew !== "boolean") {
+    return false;
+  }
+  if (args.label !== undefined && typeof args.label !== "string") {
+    return false;
+  }
+  return true;
+}
+
+export function validateSshShellListArgs(args: unknown): args is SshShellListArgs {
+  if (args === undefined || args === null) return true;
+  if (!isRecord(args)) return false;
+  return args.sessionId === undefined || typeof args.sessionId === "string";
 }
 
 export function validateSshProcInfoArgs(args: unknown): args is SshProcInfoArgs {
@@ -449,26 +470,26 @@ export function validateSshProcInfoArgs(args: unknown): args is SshProcInfoArgs 
   return typeof args.pid === "number" || (typeof args.pid === "string" && args.pid.trim().length > 0 && !isNaN(Number(args.pid)));
 }
 
+function hasNonEmptyShellId(args: Record<string, unknown>): boolean {
+  return typeof args.shellId === "string" && args.shellId.trim().length > 0;
+}
+
 export function validateSshShellWriteArgs(args: unknown): args is SshShellWriteArgs {
   if (!isRecord(args)) return false;
   const hasInput = typeof args.input === "string" || typeof args.inputBase64 === "string";
-  const validShellId = args.shellId === undefined || typeof args.shellId === "string";
-  return hasInput && validShellId;
+  return hasNonEmptyShellId(args) && hasInput;
 }
 
 export function validateSshShellReadArgs(args: unknown): args is SshShellReadArgs {
-  if (!isRecord(args)) return false;
-  return args.shellId === undefined || typeof args.shellId === "string";
+  return isRecord(args) && hasNonEmptyShellId(args);
 }
 
 export function validateSshShellResizeArgs(args: unknown): args is SshShellResizeArgs {
-  if (!isRecord(args)) return false;
-  return args.shellId === undefined || typeof args.shellId === "string";
+  return isRecord(args) && hasNonEmptyShellId(args);
 }
 
 export function validateSshShellCloseArgs(args: unknown): args is SshShellCloseArgs {
-  if (!isRecord(args)) return false;
-  return args.shellId === undefined || typeof args.shellId === "string";
+  return isRecord(args) && hasNonEmptyShellId(args);
 }
 
 export function validateSshGroupGetArgs(args: unknown): args is SshGroupGetArgs {

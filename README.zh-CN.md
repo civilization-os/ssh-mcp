@@ -60,7 +60,8 @@ APP 使用 xterm.js 渲染原始 SSH 字节流；MCP 读取则将同一份字节
 - `inputBase64` 免转义脚本输入（避免多层 JSON / Bash 引号和反斜杠转义损坏）；
 - `ssh_shell_write` 复合写入模式（传入 `waitMs` 或 `expect`，可在单次工具调用中写入并直接等待返回输出）；
 - `ssh_shell_read` 精简增量响应（默认省略完整 `screen` 快照与命令回显，减少上下文体积并避免客户端截断）；
-- 省略 `shellId` 时自动回落到最近活跃的 Shell；
+- 所有 Shell 操作（`ssh_shell_write`、`ssh_shell_read`、`ssh_shell_resize`、`ssh_shell_close`）均必须显式传入 `shellId`，避免多模型或多会话并发操作时串流混淆；
+- 按 Session 的 PTY 创建防重检查（仅 MCP 调用）：`ssh_shell_list` 支持可选 `sessionId` 筛选；目标 Session 已有活跃 PTY 时，`ssh_shell` 会先拦截并返回现有 PTY 列表，需在 60 秒查看窗口内显式传入 `createNew: true`（可选 `label`）方可新建独立终端；
 - 只对真实程序输出（`programOutput`）执行 `expect` 正则匹配，避免命令回显提前命中；
 - 通过 `includeScreen`、`includeEcho`、`tailLines` 与 `peek` 按需获取整屏视图或历史尾部。
 
@@ -222,7 +223,7 @@ ui/src/                  # React Desktop 渲染器
 
 ## 发布
 
-`v2.6.1` 这样的标签必须与 `package.json` 中的版本一致。Desktop Release 工作流会校验版本、执行类型检查和测试、构建 Windows NSIS 安装包，并发布 APP 在线更新所需的安装包、block map 和 `latest.yml`。
+`v2.6.2` 这样的标签必须与 `package.json` 中的版本一致。Desktop Release 工作流会校验版本、执行类型检查和测试、构建 Windows NSIS 安装包，并发布 APP 在线更新所需的安装包、block map 和 `latest.yml`。
 
 ## 贡献与安全
 

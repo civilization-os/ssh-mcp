@@ -36,6 +36,105 @@ describe("handleShellCreate", () => {
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toContain("not an SSH session");
   });
+
+  it("enforces reviewing existing PTYs before creating another one on MCP calls", async () => {
+    const makeChannel = () => {
+      const channel = new EventEmitter() as any;
+      channel.stderr = new EventEmitter();
+      channel.stdin = { write: vi.fn((_input: string, _encoding: string, cb: () => void) => cb()) };
+      channel.setWindow = vi.fn();
+      channel.close = vi.fn();
+      return channel;
+    };
+    const client = {
+      shell: vi.fn((_options: unknown, callback: (error: undefined, channel: any) => void) => {
+        callback(undefined, makeChannel());
+      }),
+    };
+    getSessionMock.mockReturnValue({ id: "sess_guard", type: "ssh", client });
+
+    const { handleShellCreate, handleShellList, handleShellClose } = await import("./shell.js");
+
+    // 1. First PTY under the session succeeds immediately even with enforceListCheck
+    const first = await handleShellCreate({ sessionId: "sess_guard", label: "agent-a" }, { enforceListCheck: true }) as any;
+    expect(first.isError).toBeFalsy();
+    const firstId = first.content[0].text.match(/Interactive shell created: (\S+)/)?.[1];
+    expect(firstId).toBeTruthy();
+    expect(first.content[0].text).toContain("Label: agent-a");
+
+    // 2. Trying to create a second PTY with createNew: true BEFORE ever viewing the list is rejected once and shows the list
+    const skippedList = await handleShellCreate({ sessionId: "sess_guard", createNew: true }, { enforceListCheck: true }) as any;
+    expect(skippedList.isError).toBe(true);
+    expect(skippedList.content[0].text).toContain("must review the existing PTY shell(s)");
+    expect(skippedList.content[0].text).toContain(firstId);
+    expect(skippedList.content[0].text).toContain("label: agent-a");
+
+    // 3. Now that the list was shown (60s window refreshed), retrying with createNew: true succeeds
+    const second = await handleShellCreate({ sessionId: "sess_guard", createNew: true, label: "agent-b" }, { enforceListCheck: true }) as any;
+    expect(second.isError).toBeFalsy();
+    const secondId = second.content[0].text.match(/Interactive shell created: (\S+)/)?.[1];
+    expect(secondId).toBeTruthy();
+
+    // 4. Review window is NOT single-use consumed: another concurrent agent can also createNew within the same 60s window
+    const third = await handleShellCreate({ sessionId: "sess_guard", createNew: true, label: "agent-c" }, { enforceListCheck: true }) as any;
+    expect(third.isError).toBeFalsy();
+    const thirdId = third.content[0].text.match(/Interactive shell created: (\S+)/)?.[1];
+    expect(thirdId).toBeTruthy();
+
+    // 5. Without createNew: true, creation is always rejected and returns the active list
+    const rejectedNoFlag = await handleShellCreate({ sessionId: "sess_guard" }, { enforceListCheck: true }) as any;
+    expect(rejectedNoFlag.isError).toBe(true);
+    expect(rejectedNoFlag.content[0].text).toContain("already has 3 active PTY shell(s)");
+    expect(rejectedNoFlag.content[0].text).toContain(secondId);
+
+    // 6. Without enforceListCheck (Desktop UI path), creating additional PTYs succeeds directly
+    const uiShell = await handleShellCreate({ sessionId: "sess_guard" }) as any;
+    expect(uiShell.isError).toBeFalsy();
+    const uiShellId = uiShell.content[0].text.match(/Interactive shell created: (\S+)/)?.[1];
+
+    // 7. handleShellList filters by sessionId
+    const listed = await handleShellList({ sessionId: "sess_guard" }) as any;
+    expect(listed.content[0].text).toContain("Interactive shells for session 'sess_guard':");
+    expect(listed.content[0].text).toContain("label: agent-a");
+    expect(listed.content[0].text).toContain("label: agent-b");
+
+    const otherList = await handleShellList({ sessionId: "other_session" }) as any;
+    expect(otherList.content[0].text).toContain("No active interactive shells for session 'other_session'");
+
+    for (const id of [firstId, secondId, thirdId, uiShellId]) {
+      if (id) await handleShellClose({ shellId: id });
+    }
+  });
+
+  it("allows createNew immediately after calling handleShellList for that session", async () => {
+    const makeChannel = () => {
+      const channel = new EventEmitter() as any;
+      channel.stderr = new EventEmitter();
+      channel.stdin = { write: vi.fn((_input: string, _encoding: string, cb: () => void) => cb()) };
+      channel.setWindow = vi.fn();
+      channel.close = vi.fn();
+      return channel;
+    };
+    const client = {
+      shell: vi.fn((_options: unknown, callback: (error: undefined, channel: any) => void) => {
+        callback(undefined, makeChannel());
+      }),
+    };
+    getSessionMock.mockReturnValue({ id: "sess_listed", type: "ssh", client });
+
+    const { handleShellCreate, handleShellList, handleShellClose } = await import("./shell.js");
+    const first = await handleShellCreate({ sessionId: "sess_listed" }, { enforceListCheck: true }) as any;
+    const firstId = first.content[0].text.match(/Interactive shell created: (\S+)/)?.[1];
+
+    await handleShellList({ sessionId: "sess_listed" });
+    const second = await handleShellCreate({ sessionId: "sess_listed", createNew: true }, { enforceListCheck: true }) as any;
+    expect(second.isError).toBeFalsy();
+    const secondId = second.content[0].text.match(/Interactive shell created: (\S+)/)?.[1];
+
+    for (const id of [firstId, secondId]) {
+      if (id) await handleShellClose({ shellId: id });
+    }
+  });
 });
 
 describe("handleShellList", () => {
@@ -51,6 +150,13 @@ describe("handleShellList", () => {
 describe("handleShellWrite", () => {
   beforeEach(() => { vi.resetModules(); });
 
+  it("returns error when shellId is missing", async () => {
+    const { handleShellWrite } = await import("./shell.js");
+    const result = await handleShellWrite({ shellId: "", input: "ls" }) as any;
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("shellId is required");
+  });
+
   it("returns error for unknown shellId", async () => {
     const { handleShellWrite } = await import("./shell.js");
     const result = await handleShellWrite({ shellId: "bad_shell", input: "ls" }) as any;
@@ -61,6 +167,13 @@ describe("handleShellWrite", () => {
 
 describe("handleShellRead", () => {
   beforeEach(() => { vi.resetModules(); });
+
+  it("returns error when shellId is missing", async () => {
+    const { handleShellRead } = await import("./shell.js");
+    const result = await handleShellRead({ shellId: "  " }) as any;
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("shellId is required");
+  });
 
   it("returns error for unknown shellId", async () => {
     const { handleShellRead } = await import("./shell.js");
@@ -128,17 +241,20 @@ describe("handleShellRead", () => {
     getSessionMock.mockReturnValue({ id: "sess_b64", type: "ssh", client });
 
     const shellModule = await import("./shell.js");
-    await shellModule.handleShellCreate({ sessionId: "sess_b64" });
+    const created = await shellModule.handleShellCreate({ sessionId: "sess_b64" }) as any;
+    const shellId = created.content[0].text.match(/Interactive shell created: (\S+)/)?.[1];
+    expect(shellId).toBeTruthy();
 
     // Awk script containing literal backslash-n: awk '{printf "%s\n", $1}'
     const rawCmd = "awk '{printf \"%s\\n\", $1}' file.txt";
     const b64 = Buffer.from(rawCmd).toString("base64");
-    
-    // Omit shellId to test auto fallback to recent active shell
-    const res = await shellModule.handleShellWrite({ inputBase64: b64 }) as any;
+
+    const res = await shellModule.handleShellWrite({ shellId, inputBase64: b64 }) as any;
     expect(res.isError).toBeFalsy();
     // Auto-appends newline at the very end, but preserves rawCmd's internal \n without destroying it!
     expect(writtenData).toBe(rawCmd + "\n");
+
+    await shellModule.handleShellClose({ shellId });
   });
 
   it("supports composite write+read (waiting for expect directly in write)", async () => {
@@ -271,6 +387,13 @@ describe("handleShellRead", () => {
 describe("handleShellResize", () => {
   beforeEach(() => { vi.resetModules(); });
 
+  it("returns error when shellId is missing", async () => {
+    const { handleShellResize } = await import("./shell.js");
+    const result = await handleShellResize({ shellId: "" }) as any;
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("shellId is required");
+  });
+
   it("returns error for unknown shellId", async () => {
     const { handleShellResize } = await import("./shell.js");
     const result = await handleShellResize({ shellId: "bad_shell" }) as any;
@@ -280,6 +403,13 @@ describe("handleShellResize", () => {
 
 describe("handleShellClose", () => {
   beforeEach(() => { vi.resetModules(); });
+
+  it("returns error when shellId is missing", async () => {
+    const { handleShellClose } = await import("./shell.js");
+    const result = await handleShellClose({ shellId: "" }) as any;
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("shellId is required");
+  });
 
   it("returns error for unknown shellId", async () => {
     const { handleShellClose } = await import("./shell.js");
