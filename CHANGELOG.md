@@ -2,6 +2,21 @@
 
 本文件记录 `ssh-mcp` 各桌面端与服务端版本的主要功能更新与问题修复。
 
+## v2.7.0 (2026-12-23)
+
+### 新增与优化 (Features & Improvements)
+- **AI 操作审计时间线（脱敏 + 实时推送 + 降噪）**：
+  - 新增 `src/audit.ts`（JSONL 追加持久化至 `audit-log.jsonl`，`0o600` 权限，上限 2000 条自动滚动裁剪）。
+  - 在 `/api/mcp/tool` 统一拦截记录工具调用耗时、状态、错误信息，并在调用**前**预解析 `shellId -> sessionId -> groupId`，确保 `ssh_shell_close` / `ssh_disconnect` 等销毁操作仍完整保留会话归属。
+  - **严格脱敏**：`ssh_shell_write` 不持久化终端原始输入（仅记录模式与字节数），并对私钥块、`Bearer` Token、`password/token/secret/api_key/authorization=...` 等常见凭据片段做深度脱敏；`inputBase64` 仅记字节长度。
+  - 桌面端新增独立懒加载视图 `ui/src/AuditView.tsx`（左侧导航「审计时间线」），支持按会话/环境/全部、分类、关键字筛选，默认隐藏高频只读轮询，支持 SSE 实时刷新、原地二次确认清空，以及一键 **「记入笔记」** 联动环境/节点档案。
+- **环境档案变更历史与一键回滚**：
+  - 新增 `src/contextHistory.ts`（持久化至 `context-history.json`，每目标保留最近 20 条快照，无字段变化不重复写入）。
+  - 已有环境组/节点在**首次修改前**自动补记 `baseline`（原始基线）快照，确保升级前的存量内容也能安全回滚；回滚操作会追加一条 `rollback` 记录，不会丢失当前版本。
+  - 新增 `ui/src/ContextHistoryPanel.tsx` 并接入 `EnvironmentView.tsx` 的组级与节点级档案卡片，支持展开预览快照与原地二次确认恢复。
+- **测试覆盖**：
+  - 新增 `src/audit.test.ts` 与 `src/contextHistory.test.ts`，总测试通过数提升至 170 个。
+
 ## v2.6.2 (2026-12-22)
 
 ### 新增与优化 (Features & Improvements)

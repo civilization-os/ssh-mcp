@@ -26,6 +26,7 @@ import {
   type EnvironmentLevel,
   type SshSession,
 } from "./envTypes";
+import { ContextHistoryPanel } from "./ContextHistoryPanel";
 
 interface KeyValueRow {
   id: string;
@@ -542,6 +543,14 @@ function GroupDossierEditor({
         )}
       </div>
 
+      <ContextHistoryPanel
+        targetType="group"
+        targetId={activeGroup.id}
+        refreshSignal={activeGroup.updatedAt}
+        lang={lang}
+        onRolledBack={onDataMutated}
+      />
+
       <div className="env-panel-footer">
         <span className="env-id-readout">GROUP ID: <code>{activeGroup.id}</code></span>
         {confirmDeleteGroup ? (
@@ -954,6 +963,14 @@ function NodeDossierEditor({
           </div>
         </div>
       )}
+
+      <ContextHistoryPanel
+        targetType="session"
+        targetId={session.id}
+        refreshSignal={session.context?.updatedAt ?? ""}
+        lang={lang}
+        onRolledBack={onDataMutated}
+      />
 
       <div className="env-panel-footer">
         <span className="env-id-readout">

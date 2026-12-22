@@ -21,10 +21,11 @@ const SftpView = lazy(() => import("./SftpView").then(m => ({ default: m.SftpVie
 const MonitorView = lazy(() => import("./MonitorView").then(m => ({ default: m.MonitorView })));
 const TerminalPanel = lazy(() => import("./TerminalPanel").then(m => ({ default: m.TerminalPanel })));
 const EnvironmentView = lazy(() => import("./EnvironmentView").then(m => ({ default: m.EnvironmentView })));
+const AuditView = lazy(() => import("./AuditView").then(m => ({ default: m.AuditView })));
 
 gsap.registerPlugin(useGSAP);
 import {
-  Activity, ChevronDown, ChevronLeft, ChevronRight, FileText, FolderPlus, GripVertical, Layers, NotebookText,
+  Activity, ChevronDown, ChevronLeft, ChevronRight, FileText, FolderPlus, GripVertical, History, Layers, NotebookText,
   Pencil, Plus, Server, Search, ShieldCheck, TerminalSquare, Trash2, Key, Lock, X, Globe, Palette
 } from "lucide-react";
 
@@ -360,7 +361,8 @@ export default function App() {
   };
   
   // Navigation Tabs
-  const [activeTab, setActiveTab] = useState<"terminal" | "sftp" | "monitor" | "environment">("terminal");
+  const [activeTab, setActiveTab] = useState<"terminal" | "sftp" | "monitor" | "environment" | "audit">("terminal");
+  const [auditRefreshKey, setAuditRefreshKey] = useState(0);
   type SecondaryPaneContent = null | { type: "editor"; filePath: string } | { type: "monitor" };
   const [secondaryPane, setSecondaryPane] = useState<SecondaryPaneContent>(null);
   const [splitWidth, setSplitWidth] = useState(50);
@@ -672,6 +674,9 @@ export default function App() {
       });
       sse.addEventListener("shells_changed", () => {
         if (active) fetchData();
+      });
+      sse.addEventListener("audit_changed", () => {
+        if (active) setAuditRefreshKey(k => k + 1);
       });
     } catch (err) {
       console.error("Failed to subscribe to server events:", err);
@@ -1055,8 +1060,9 @@ export default function App() {
               { id: "terminal", icon: <TerminalSquare size={16} />, label: t("tabTerminal") },
               { id: "sftp",     icon: <FileText size={16} />, label: t("tabSftp") },
               { id: "monitor",  icon: <Activity size={16} />, label: t("tabMonitor") },
-              { id: "environment", icon: <Layers size={16} />, label: t("tabEnvironment") }
-            ] satisfies Array<{ id: "terminal" | "sftp" | "monitor" | "environment"; icon: React.ReactNode; label: string }>).map(tab => {
+              { id: "environment", icon: <Layers size={16} />, label: t("tabEnvironment") },
+              { id: "audit", icon: <History size={16} />, label: t("tabAudit") }
+            ] satisfies Array<{ id: "terminal" | "sftp" | "monitor" | "environment" | "audit"; icon: React.ReactNode; label: string }>).map(tab => {
               const isActive = activeTab === tab.id;
               return (
                 <div
@@ -1565,7 +1571,7 @@ export default function App() {
 
       {/* Main Panel */}
       <div className="workspace-panel">
-        {!selectedSessionId && !(activeTab === "environment" && focusedGroupId) ? (
+        {!selectedSessionId && !(activeTab === "environment" && focusedGroupId) && activeTab !== "audit" ? (
           <div className="workspace-empty">
             <div className="workspace-empty-copy">
               <span className="workspace-kicker">AI OPERATIONS BRIDGE</span>
@@ -1759,6 +1765,30 @@ export default function App() {
                       </Suspense>
                     </div>
                   )}
+                  {activeTab === "audit" && (() => {
+                    const activeSession = sessions.find((s) => s.id === selectedSessionId) ?? null;
+                    const activeGroup = activeSession?.groupId
+                      ? groups.find((g) => g.id === activeSession.groupId) ?? null
+                      : focusedGroupId
+                        ? groups.find((g) => g.id === focusedGroupId) ?? null
+                        : null;
+                    return (
+                      <div style={{ display: "flex", flex: 1, height: "100%", width: "100%", overflow: "hidden" }}>
+                        <Suspense fallback={<div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", color: "hsl(var(--muted-foreground))", fontSize: "12px" }}>{lang === "zh" ? "正在加载审计时间线..." : "Loading audit timeline..."}</div>}>
+                          <AuditView
+                            apiBase={API_BASE}
+                            lang={lang}
+                            session={activeSession}
+                            group={activeGroup}
+                            sessions={sessions}
+                            groups={groups}
+                            refreshKey={auditRefreshKey}
+                            onDataMutated={() => setRefreshNonce(n => n + 1)}
+                          />
+                        </Suspense>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
 
@@ -2493,6 +2523,13 @@ export default function App() {
                 run: () => setActiveTab("environment"),
               },
               {
+                id: "view:audit",
+                label: t("tabAudit"),
+                meta: lang === "zh" ? "切换视图" : "Switch view",
+                icon: <History size={14} />,
+                run: () => setActiveTab("audit"),
+              },
+              {
                 id: "action:new-shell",
                 label: t("terminalNewTab"),
                 meta: lang === "zh" ? "当前会话" : "Current session",
@@ -2630,7 +2667,7 @@ interface SelectedSessionViewProps {
   session: SshSession | null;
   group: EnvironmentGroup | null;
   lang: Language;
-  activeTab: "terminal" | "sftp" | "monitor" | "environment";
+  activeTab: "terminal" | "sftp" | "monitor" | "environment" | "audit";
   onEdit: (session: SshSession) => void;
   onOpenEnvironment: () => void;
 }

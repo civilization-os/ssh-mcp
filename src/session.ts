@@ -16,6 +16,13 @@ import {
   sanitizePersistedSessionContext,
   type SessionContextPatch,
 } from "./groups.js";
+import {
+  buildSessionSnapshot,
+  getContextHistoryEntry,
+  recordSessionHistory,
+  type HistoryAction,
+  type SessionContextSnapshot,
+} from "./contextHistory.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIRECTORY = process.env.SSH_MCP_DATA_DIR?.trim()
@@ -1412,13 +1419,16 @@ function toMemberSummary(session: Session): GroupMemberSummary {
 export function updateSessionContext(
   sessionId: string,
   patch: SessionContextPatch & { groupId?: string | null },
-  actor: ContextActor = "human"
+  actor: ContextActor = "human",
+  historyAction: HistoryAction = "update"
 ): SessionEffectiveContext {
   const session = sessions.get(sessionId);
   if (!session) {
     throw new Error(`SSH Session '${sessionId}' not found`);
   }
 
+  const beforeSnapshot = buildSessionSnapshot(session.groupId, session.context);
+  const beforeActor: ContextActor = session.context?.updatedBy ?? "human";
   let groupChanged = false;
   if (patch.groupId !== undefined) {
     const nextGroupId = resolveValidatedGroupId(patch.groupId);
@@ -1441,10 +1451,41 @@ export function updateSessionContext(
   }
 
   saveSessionMeta();
+  recordSessionHistory(sessionId, historyAction, actor, beforeSnapshot, buildSessionSnapshot(session.groupId, session.context), beforeActor);
   if (groupChanged) {
     globalEvents.emit("groups_changed");
   }
   return getSessionEffectiveContext(sessionId);
+}
+
+export function rollbackSessionContextToHistory(
+  sessionId: string,
+  historyId: string,
+  actor: ContextActor = "human"
+): SessionEffectiveContext {
+  const session = sessions.get(sessionId);
+  if (!session) {
+    throw new Error(`SSH Session '${sessionId}' not found`);
+  }
+  const entry = getContextHistoryEntry("session", sessionId, historyId);
+  if (!entry) {
+    throw new Error(`History entry '${historyId}' not found for session '${sessionId}'`);
+  }
+  const snap = entry.snapshot as SessionContextSnapshot;
+  return updateSessionContext(
+    sessionId,
+    {
+      groupId: snap.groupId ?? null,
+      role: snap.role ?? null,
+      summary: snap.summary ?? null,
+      notes: snap.notes ?? null,
+      tags: snap.tags ?? null,
+      metadata: snap.metadata ?? null,
+      replaceMetadata: true,
+    },
+    actor,
+    "rollback"
+  );
 }
 
 export function deleteGroupAndUnassignSessions(groupId: string): boolean {

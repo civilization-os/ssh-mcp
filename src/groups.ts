@@ -10,6 +10,14 @@ import {
   type EnvironmentLevel,
   type SessionContext,
 } from "./types.js";
+import {
+  buildGroupSnapshot,
+  deleteContextHistory,
+  getContextHistoryEntry,
+  recordGroupHistory,
+  type GroupContextSnapshot,
+  type HistoryAction,
+} from "./contextHistory.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -359,6 +367,7 @@ export function createGroup(input: CreateGroupInput, actor: ContextActor = "huma
 
   groups.set(id, group);
   saveGroups();
+  recordGroupHistory(id, "create", actor, undefined, buildGroupSnapshot(group));
   return getGroup(id)!;
 }
 
@@ -374,12 +383,18 @@ export interface UpdateGroupInput {
   replaceMetadata?: boolean;
 }
 
-export function updateGroup(groupId: string, patch: UpdateGroupInput, actor: ContextActor = "human"): EnvironmentGroup {
+export function updateGroup(
+  groupId: string,
+  patch: UpdateGroupInput,
+  actor: ContextActor = "human",
+  historyAction: HistoryAction = "update"
+): EnvironmentGroup {
   ensureLoaded();
   const existing = groups.get(groupId);
   if (!existing) {
     throw new Error(`Environment group '${groupId}' not found`);
   }
+  const beforeSnapshot = buildGroupSnapshot(existing);
 
   const next: EnvironmentGroup = {
     ...existing,
@@ -427,17 +442,48 @@ export function updateGroup(groupId: string, patch: UpdateGroupInput, actor: Con
     next.metadata = mergeMetadataMap(next.metadata, patch.metadata, Boolean(patch.replaceMetadata));
   }
 
+  const beforeActor = existing.updatedBy;
   next.updatedAt = Date.now();
   next.updatedBy = actor;
   groups.set(groupId, next);
   saveGroups();
+  recordGroupHistory(groupId, historyAction, actor, beforeSnapshot, buildGroupSnapshot(next), beforeActor);
   return getGroup(groupId)!;
+}
+
+export function rollbackGroupToHistory(
+  groupId: string,
+  historyId: string,
+  actor: ContextActor = "human"
+): EnvironmentGroup {
+  ensureLoaded();
+  const entry = getContextHistoryEntry("group", groupId, historyId);
+  if (!entry) {
+    throw new Error(`History entry '${historyId}' not found for group '${groupId}'`);
+  }
+  const snap = entry.snapshot as GroupContextSnapshot;
+  return updateGroup(
+    groupId,
+    {
+      name: snap.name,
+      environment: snap.environment,
+      summary: snap.summary ?? null,
+      instructions: snap.instructions ?? null,
+      notes: snap.notes ?? null,
+      tags: snap.tags ?? null,
+      metadata: snap.metadata ?? null,
+      replaceMetadata: true,
+    },
+    actor,
+    "rollback"
+  );
 }
 
 export function deleteGroup(groupId: string): boolean {
   ensureLoaded();
   if (!groups.has(groupId)) return false;
   groups.delete(groupId);
+  deleteContextHistory("group", groupId);
   saveGroups();
   return true;
 }

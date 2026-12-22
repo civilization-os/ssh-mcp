@@ -8,6 +8,7 @@ import { WebSocketServer, WebSocket, createWebSocketStream } from "ws";
 import type { SFTPWrapper } from "ssh2";
 import {
   listSessions,
+  getSession,
   disconnectSession,
   deleteSession,
   resolveClient,
@@ -21,8 +22,11 @@ import {
   assignGroupMembers,
   getSessionEffectiveContext,
   updateSessionContext,
+  rollbackSessionContextToHistory,
 } from "./session.js";
-import { createGroup, updateGroup } from "./groups.js";
+import { createGroup, rollbackGroupToHistory, updateGroup } from "./groups.js";
+import { clearAuditEntries, listAuditEntries, recordAuditEntry, type AuditCategory } from "./audit.js";
+import { listContextHistory } from "./contextHistory.js";
 import {
   attachWsToShell,
   detachWsFromShell,
@@ -146,7 +150,7 @@ function sanitizeUploadFilename(rawFilename: string | undefined): string {
   return base;
 }
 
-let SERVER_VERSION = "2.6.2";
+let SERVER_VERSION = "2.7.0";
 try {
   const pkgPath = path.join(__dirname, "..", "package.json");
   const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8"));
@@ -348,17 +352,20 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
       const onGroupsChanged = () => sendEvent("groups_changed", {});
       const onShellsChanged = () => sendEvent("shells_changed", {});
       const onSftpChanged = (data: any) => sendEvent("sftp_changed", data);
+      const onAuditChanged = (data: any) => sendEvent("audit_changed", data);
 
       globalEvents.on("sessions_changed", onSessionsChanged);
       globalEvents.on("groups_changed", onGroupsChanged);
       globalEvents.on("shells_changed", onShellsChanged);
       globalEvents.on("sftp_changed", onSftpChanged);
+      globalEvents.on("audit_changed", onAuditChanged);
 
       req.on("close", () => {
         globalEvents.off("sessions_changed", onSessionsChanged);
         globalEvents.off("groups_changed", onGroupsChanged);
         globalEvents.off("shells_changed", onShellsChanged);
         globalEvents.off("sftp_changed", onSftpChanged);
+        globalEvents.off("audit_changed", onAuditChanged);
       });
       return;
     }
@@ -374,17 +381,111 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
 
     // ======== MCP Proxy Routes ========
     if (url.pathname === "/api/mcp/tool" && req.method === "POST") {
+      const startedAt = Date.now();
+      let toolName = "";
+      let toolArgs: any = undefined;
+      let preResolvedShellId: string | undefined;
+      let preResolvedSessionId: string | undefined;
+      let preResolvedGroupId: string | undefined;
       try {
-        const { name, args } = await readJsonBody<{ name: string; args: any }>(req, 2 * 1024 * 1024);
+        const body = await readJsonBody<{ name: string; args: any }>(req, 2 * 1024 * 1024);
+        toolName = body.name;
+        toolArgs = body.args;
+        // Resolve shell -> session -> group BEFORE invoking the tool so close/disconnect
+        // operations still retain accurate session/group attribution in the audit log.
+        preResolvedShellId = typeof toolArgs?.shellId === "string" ? toolArgs.shellId : undefined;
+        preResolvedSessionId = typeof toolArgs?.sessionId === "string" ? toolArgs.sessionId : undefined;
+        preResolvedGroupId = typeof toolArgs?.groupId === "string" ? toolArgs.groupId : undefined;
+        if (!preResolvedSessionId && preResolvedShellId) {
+          preResolvedSessionId = listActiveShells().find(s => s.id === preResolvedShellId)?.sessionId;
+        }
+        if (!preResolvedGroupId && preResolvedSessionId) {
+          preResolvedGroupId = getSession(preResolvedSessionId)?.groupId;
+        }
         const { handleMcpToolCall } = await import("./handlers/mcp.js");
-        const result = await handleMcpToolCall(name, args, currentPort);
+        const result = await handleMcpToolCall(toolName, toolArgs, currentPort);
+        const firstText = typeof (result as any)?.content?.[0]?.text === "string"
+          ? String((result as any).content[0].text)
+          : "";
+        let shellId = preResolvedShellId;
+        let sessionId = preResolvedSessionId;
+        let groupId = preResolvedGroupId;
+        if (!shellId && toolName === "ssh_shell" && firstText) {
+          shellId = firstText.match(/Interactive shell created: (\S+)/)?.[1];
+        }
+        if (!sessionId && toolName === "ssh_connect" && firstText) {
+          sessionId = firstText.match(/Session created: (\S+)/)?.[1];
+        }
+        if (!groupId && toolName === "ssh_group_create" && firstText) {
+          try {
+            const parsed = JSON.parse(firstText);
+            if (typeof parsed?.id === "string") groupId = parsed.id;
+          } catch {}
+        }
+        if (!sessionId && shellId) {
+          sessionId = listActiveShells().find(s => s.id === shellId)?.sessionId;
+        }
+        if (!groupId && sessionId) {
+          groupId = getSession(sessionId)?.groupId;
+        }
+        const isError = Boolean((result as any)?.isError);
+        recordAuditEntry({
+          tool: toolName,
+          args: toolArgs,
+          sessionId,
+          shellId,
+          groupId,
+          status: isError ? "error" : "ok",
+          durationMs: Date.now() - startedAt,
+          errorMessage: isError ? firstText : undefined,
+        });
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify(result));
       } catch (err: any) {
+        if (toolName) {
+          recordAuditEntry({
+            tool: toolName,
+            args: toolArgs,
+            sessionId: preResolvedSessionId,
+            shellId: preResolvedShellId,
+            groupId: preResolvedGroupId,
+            status: "error",
+            durationMs: Date.now() - startedAt,
+            errorMessage: err?.message || String(err),
+          });
+        }
         const status = err instanceof RequestBodyError ? err.statusCode : 500;
         res.writeHead(status, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ isError: true, error: err.message }));
       }
+      return;
+    }
+
+    // ======== Audit Timeline REST Routes ========
+    if (url.pathname === "/api/audit" && req.method === "GET") {
+      const categoryParam = url.searchParams.get("category") || "";
+      const validCategories = new Set(["shell", "file", "system", "context", "session", "other"]);
+      const statusParam = url.searchParams.get("status");
+      const limitParam = Number(url.searchParams.get("limit"));
+      const entries = listAuditEntries({
+        sessionId: url.searchParams.get("sessionId") || undefined,
+        groupId: url.searchParams.get("groupId") || undefined,
+        shellId: url.searchParams.get("shellId") || undefined,
+        category: validCategories.has(categoryParam) ? (categoryParam as AuditCategory) : undefined,
+        status: statusParam === "ok" || statusParam === "error" ? statusParam : undefined,
+        includeReadOnly: url.searchParams.get("includeReadOnly") === "true",
+        search: url.searchParams.get("search") || undefined,
+        limit: Number.isFinite(limitParam) && limitParam > 0 ? limitParam : 200,
+      });
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(entries));
+      return;
+    }
+
+    if (url.pathname === "/api/audit" && req.method === "DELETE") {
+      clearAuditEntries();
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ success: true }));
       return;
     }
 
@@ -519,6 +620,56 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
       }
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ success: true, groupId }));
+      return;
+    }
+
+    const groupHistoryMatch = url.pathname.match(/^\/api\/groups\/([^\/]+)\/history$/);
+    if (groupHistoryMatch && req.method === "GET") {
+      const groupId = decodeURIComponent(groupHistoryMatch[1]);
+      const history = listContextHistory("group", groupId);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(history));
+      return;
+    }
+
+    const groupRollbackMatch = url.pathname.match(/^\/api\/groups\/([^\/]+)\/history\/([^\/]+)\/rollback$/);
+    if (groupRollbackMatch && req.method === "POST") {
+      const groupId = decodeURIComponent(groupRollbackMatch[1]);
+      const historyId = decodeURIComponent(groupRollbackMatch[2]);
+      try {
+        rollbackGroupToHistory(groupId, historyId, "human");
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(getGroupWithMembers(groupId)));
+      } catch (err: any) {
+        const isNotFound = typeof err?.message === "string" && err.message.includes("not found");
+        res.writeHead(isNotFound ? 404 : 400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: err.message }));
+      }
+      return;
+    }
+
+    const sessionHistoryMatch = url.pathname.match(/^\/api\/sessions\/([^\/]+)\/context\/history$/);
+    if (sessionHistoryMatch && req.method === "GET") {
+      const sessionId = decodeURIComponent(sessionHistoryMatch[1]);
+      const history = listContextHistory("session", sessionId);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(history));
+      return;
+    }
+
+    const sessionRollbackMatch = url.pathname.match(/^\/api\/sessions\/([^\/]+)\/context\/history\/([^\/]+)\/rollback$/);
+    if (sessionRollbackMatch && req.method === "POST") {
+      const sessionId = decodeURIComponent(sessionRollbackMatch[1]);
+      const historyId = decodeURIComponent(sessionRollbackMatch[2]);
+      try {
+        const updated = rollbackSessionContextToHistory(sessionId, historyId, "human");
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(updated));
+      } catch (err: any) {
+        const isNotFound = typeof err?.message === "string" && err.message.includes("not found");
+        res.writeHead(isNotFound ? 404 : 400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: err.message }));
+      }
       return;
     }
 
