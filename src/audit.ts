@@ -39,7 +39,15 @@ export interface AuditQuery {
   status?: "ok" | "error";
   includeReadOnly?: boolean;
   search?: string;
+  offset?: number;
   limit?: number;
+}
+
+export interface AuditPageResult {
+  items: AuditEntry[];
+  total: number;
+  offset: number;
+  limit: number;
 }
 
 const READ_ONLY_TOOLS = new Set<string>([
@@ -328,12 +336,15 @@ export function recordAuditEntry(input: RecordAuditInput): AuditEntry {
   return entry;
 }
 
-export function listAuditEntries(query: AuditQuery = {}): AuditEntry[] {
+export function queryAuditEntries(query: AuditQuery = {}): AuditPageResult {
   ensureLoaded();
-  const limit = Math.max(1, Math.min(query.limit ?? 200, MAX_AUDIT_ENTRIES));
+  const limit = Math.max(1, Math.min(query.limit ?? 50, MAX_AUDIT_ENTRIES));
+  const rawOffset = Number.isFinite(query.offset) ? Math.floor(query.offset as number) : 0;
+  const offset = Math.max(0, rawOffset);
   const includeReadOnly = Boolean(query.includeReadOnly);
   const searchLower = query.search?.trim().toLowerCase() || "";
-  const results: AuditEntry[] = [];
+  const items: AuditEntry[] = [];
+  let total = 0;
 
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i];
@@ -347,11 +358,17 @@ export function listAuditEntries(query: AuditQuery = {}): AuditEntry[] {
       const hay = `${e.tool} ${e.summary} ${e.argsPreview || ""} ${e.errorMessage || ""} ${e.sessionId || ""} ${e.shellId || ""}`.toLowerCase();
       if (!hay.includes(searchLower)) continue;
     }
-    results.push(e);
-    if (results.length >= limit) break;
+    if (total >= offset && items.length < limit) {
+      items.push(e);
+    }
+    total++;
   }
 
-  return results;
+  return { items, total, offset, limit };
+}
+
+export function listAuditEntries(query: AuditQuery = {}): AuditEntry[] {
+  return queryAuditEntries({ ...query, limit: query.limit ?? 200 }).items;
 }
 
 export function clearAuditEntries(): void {

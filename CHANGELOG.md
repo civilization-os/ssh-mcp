@@ -2,6 +2,15 @@
 
 本文件记录 `ssh-mcp` 各桌面端与服务端版本的主要功能更新与问题修复。
 
+## v2.7.1 (2026-12-24)
+
+### 问题修复与优化 (Fixes & Improvements)
+- **审计时间线服务端分页与列表挤压修复**：
+  - `src/audit.ts` 新增 `queryAuditEntries` 支持 `offset` / `limit` 与真实总数 `total`；`GET /api/audit` 新增 `offset` / `paginated=true` 参数（向后兼容原数组响应）。
+  - `ui/src/AuditView.tsx` 新增底部固定分页栏（默认每页 20 条，支持切换 `20 / 50 / 100`、首页/上一页/下一页/末页，切换筛选条件自动回到第 1 页），顶部角标改为显示匹配总数 `total`。
+  - 修复 `.audit-item` 与 `.env-history-item` 在 Flexbox 列布局中缺少 `flex-shrink: 0` 导致多条记录被纵向压缩裁切的问题，并优化 `.audit-list` 滚动与提示条位置。
+  - 在 `src/audit.test.ts` 补充跨页分页与 `total` 准确性测试（总测试通过数提升至 171 个）。
+
 ## v2.7.0 (2026-12-23)
 
 ### 新增与优化 (Features & Improvements)

@@ -4,7 +4,10 @@ import {
   BookmarkPlus,
   Check,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   Clock,
   Eye,
   FileText,
@@ -97,13 +100,31 @@ export function AuditView({
   const [includeReadOnly, setIncludeReadOnly] = useState(false);
   const [onlyErrors, setOnlyErrors] = useState(false);
   const [search, setSearch] = useState("");
+  const [pageSize, setPageSize] = useState(20);
   const [entries, setEntries] = useState<AuditEntry[]>([]);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const clearTimerRef = useRef<number | null>(null);
+  const listContainerRef = useRef<HTMLDivElement>(null);
   const [savedNoteId, setSavedNoteId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+
+  const activeSessionId = session?.id;
+  const activeGroupId = group?.id;
+  const filterKey = `${effectiveScope}|${activeSessionId ?? ""}|${activeGroupId ?? ""}|${category}|${includeReadOnly ? 1 : 0}|${onlyErrors ? 1 : 0}|${search.trim()}|${pageSize}`;
+  const [pageState, setPageState] = useState<{ page: number; filterKey: string }>({ page: 1, filterKey });
+  const rawPage = pageState.filterKey === filterKey ? pageState.page : 1;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const currentPage = Math.max(1, Math.min(rawPage, totalPages));
+
+  const goToPage = (nextPage: number) => {
+    const clamped = Math.max(1, Math.min(nextPage, totalPages));
+    setPageState({ page: clamped, filterKey });
+    setExpandedId(null);
+    listContainerRef.current?.scrollTo({ top: 0 });
+  };
 
   const sessionMap = useMemo(() => {
     const map = new Map<string, SshSession>();
@@ -124,9 +145,6 @@ export function AuditView({
     }, 2400);
   }, []);
 
-  const activeSessionId = session?.id;
-  const activeGroupId = group?.id;
-
   const buildQueryUrl = useCallback(() => {
     const params = new URLSearchParams();
     if (effectiveScope === "session" && activeSessionId) params.set("sessionId", activeSessionId);
@@ -135,23 +153,38 @@ export function AuditView({
     if (includeReadOnly) params.set("includeReadOnly", "true");
     if (onlyErrors) params.set("status", "error");
     if (search.trim()) params.set("search", search.trim());
-    params.set("limit", "200");
+    params.set("paginated", "true");
+    params.set("limit", String(pageSize));
+    params.set("offset", String((rawPage - 1) * pageSize));
     return `${apiBase}/api/audit?${params.toString()}`;
-  }, [activeGroupId, activeSessionId, apiBase, category, effectiveScope, includeReadOnly, onlyErrors, search]);
+  }, [activeGroupId, activeSessionId, apiBase, category, effectiveScope, includeReadOnly, onlyErrors, pageSize, rawPage, search]);
+
+  const applyAuditResponse = useCallback((data: unknown) => {
+    if (Array.isArray(data)) {
+      setEntries(data as AuditEntry[]);
+      setTotal(data.length);
+      return;
+    }
+    const obj = data && typeof data === "object" ? (data as { items?: AuditEntry[]; total?: number }) : null;
+    const nextItems = Array.isArray(obj?.items) ? obj.items : [];
+    const nextTotal = typeof obj?.total === "number" ? obj.total : nextItems.length;
+    setEntries(nextItems);
+    setTotal(nextTotal);
+  }, []);
 
   const fetchEntries = useCallback(async () => {
     setLoading(true);
     try {
       const res = await fetch(buildQueryUrl());
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as AuditEntry[];
-      setEntries(Array.isArray(data) ? data : []);
+      const data = await res.json();
+      applyAuditResponse(data);
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
     }
-  }, [buildQueryUrl, showToast]);
+  }, [applyAuditResponse, buildQueryUrl, showToast]);
 
   useEffect(() => {
     let cancelled = false;
@@ -159,10 +192,10 @@ export function AuditView({
     fetch(url)
       .then(async res => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return (await res.json()) as AuditEntry[];
+        return await res.json();
       })
       .then(data => {
-        if (!cancelled) setEntries(Array.isArray(data) ? data : []);
+        if (!cancelled) applyAuditResponse(data);
       })
       .catch(err => {
         if (!cancelled) showToast(err instanceof Error ? err.message : String(err));
@@ -170,7 +203,7 @@ export function AuditView({
     return () => {
       cancelled = true;
     };
-  }, [buildQueryUrl, refreshKey, showToast]);
+  }, [applyAuditResponse, buildQueryUrl, refreshKey, showToast]);
 
   useEffect(() => {
     return () => {
@@ -197,6 +230,8 @@ export function AuditView({
       const res = await fetch(`${apiBase}/api/audit`, { method: "DELETE" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       setEntries([]);
+      setTotal(0);
+      setPageState({ page: 1, filterKey });
       setExpandedId(null);
       showToast(zh ? "已清空审计记录" : "Audit log cleared");
     } catch (err) {
@@ -256,7 +291,7 @@ export function AuditView({
           <div className="audit-title-group">
             <Clock size={16} />
             <h2>{zh ? "AI 操作审计时间线" : "AI Operation Audit Timeline"}</h2>
-            <span className="audit-count-badge">{entries.length}</span>
+            <span className="audit-count-badge">{total}</span>
           </div>
           <div className="audit-header-actions">
             <button
@@ -347,7 +382,7 @@ export function AuditView({
         </div>
       </div>
 
-      <div className="audit-list">
+      <div className="audit-list" ref={listContainerRef}>
         {entries.length === 0 ? (
           <div className="audit-empty">
             <Clock size={28} />
@@ -432,6 +467,70 @@ export function AuditView({
           })
         )}
       </div>
+
+      {total > 0 && (
+        <div className="audit-pagination">
+          <div className="audit-page-info">
+            {zh
+              ? `第 ${currentPage} / ${totalPages} 页 · 共 ${total} 条`
+              : `Page ${currentPage} / ${totalPages} · ${total} total`}
+          </div>
+          <div className="audit-page-controls">
+            <label className="audit-page-size-label">
+              <span>{zh ? "每页" : "Per page"}</span>
+              <select
+                className="audit-page-size-select"
+                value={pageSize}
+                onChange={e => setPageSize(Number(e.target.value))}
+              >
+                <option value={20}>20</option>
+                <option value={50}>50</option>
+                <option value={100}>100</option>
+              </select>
+            </label>
+            <button
+              type="button"
+              className="audit-page-btn"
+              disabled={currentPage <= 1}
+              onClick={() => goToPage(1)}
+              title={zh ? "首页" : "First page"}
+              aria-label={zh ? "首页" : "First page"}
+            >
+              <ChevronsLeft size={13} />
+            </button>
+            <button
+              type="button"
+              className="audit-page-btn"
+              disabled={currentPage <= 1}
+              onClick={() => goToPage(currentPage - 1)}
+              title={zh ? "上一页" : "Previous page"}
+              aria-label={zh ? "上一页" : "Previous page"}
+            >
+              <ChevronLeft size={13} />
+            </button>
+            <button
+              type="button"
+              className="audit-page-btn"
+              disabled={currentPage >= totalPages}
+              onClick={() => goToPage(currentPage + 1)}
+              title={zh ? "下一页" : "Next page"}
+              aria-label={zh ? "下一页" : "Next page"}
+            >
+              <ChevronRight size={13} />
+            </button>
+            <button
+              type="button"
+              className="audit-page-btn"
+              disabled={currentPage >= totalPages}
+              onClick={() => goToPage(totalPages)}
+              title={zh ? "末页" : "Last page"}
+              aria-label={zh ? "末页" : "Last page"}
+            >
+              <ChevronsRight size={13} />
+            </button>
+          </div>
+        </div>
+      )}
 
       {toast && <div className="audit-toast">{toast}</div>}
     </div>

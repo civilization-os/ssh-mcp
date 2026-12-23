@@ -25,7 +25,7 @@ import {
   rollbackSessionContextToHistory,
 } from "./session.js";
 import { createGroup, rollbackGroupToHistory, updateGroup } from "./groups.js";
-import { clearAuditEntries, listAuditEntries, recordAuditEntry, type AuditCategory } from "./audit.js";
+import { clearAuditEntries, queryAuditEntries, recordAuditEntry, type AuditCategory } from "./audit.js";
 import { listContextHistory } from "./contextHistory.js";
 import {
   attachWsToShell,
@@ -150,7 +150,7 @@ function sanitizeUploadFilename(rawFilename: string | undefined): string {
   return base;
 }
 
-let SERVER_VERSION = "2.7.0";
+let SERVER_VERSION = "2.7.1";
 try {
   const pkgPath = path.join(__dirname, "..", "package.json");
   const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8"));
@@ -467,7 +467,9 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
       const validCategories = new Set(["shell", "file", "system", "context", "session", "other"]);
       const statusParam = url.searchParams.get("status");
       const limitParam = Number(url.searchParams.get("limit"));
-      const entries = listAuditEntries({
+      const offsetParam = Number(url.searchParams.get("offset"));
+      const paginated = url.searchParams.get("paginated") === "true" || url.searchParams.has("offset");
+      const pageResult = queryAuditEntries({
         sessionId: url.searchParams.get("sessionId") || undefined,
         groupId: url.searchParams.get("groupId") || undefined,
         shellId: url.searchParams.get("shellId") || undefined,
@@ -475,10 +477,11 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
         status: statusParam === "ok" || statusParam === "error" ? statusParam : undefined,
         includeReadOnly: url.searchParams.get("includeReadOnly") === "true",
         search: url.searchParams.get("search") || undefined,
-        limit: Number.isFinite(limitParam) && limitParam > 0 ? limitParam : 200,
+        offset: Number.isFinite(offsetParam) && offsetParam > 0 ? offsetParam : 0,
+        limit: Number.isFinite(limitParam) && limitParam > 0 ? limitParam : (paginated ? 20 : 200),
       });
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify(entries));
+      res.end(JSON.stringify(paginated ? pageResult : pageResult.items));
       return;
     }
 

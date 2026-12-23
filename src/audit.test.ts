@@ -158,4 +158,27 @@ describe("audit log store", () => {
     expect(items[0].tool).toBe("ssh_group_update");
     expect(items[0].groupId).toBe("grp-1");
   });
+
+  it("supports offset/limit pagination with accurate total count", async () => {
+    const { recordAuditEntry, queryAuditEntries } = await import("./audit.js");
+
+    for (let i = 1; i <= 5; i++) {
+      recordAuditEntry({
+        tool: "ssh_file_mkdir",
+        args: { path: `/tmp/dir-${i}` },
+        sessionId: "sess-page",
+        status: "ok",
+        durationMs: i,
+      });
+    }
+
+    const page1 = queryAuditEntries({ sessionId: "sess-page", offset: 0, limit: 2 });
+    const page2 = queryAuditEntries({ sessionId: "sess-page", offset: 2, limit: 2 });
+    const page3 = queryAuditEntries({ sessionId: "sess-page", offset: 4, limit: 2 });
+
+    expect(page1.total).toBe(5);
+    expect(page1.items.map(e => e.summary)).toEqual(["Mkdir /tmp/dir-5", "Mkdir /tmp/dir-4"]);
+    expect(page2.items.map(e => e.summary)).toEqual(["Mkdir /tmp/dir-3", "Mkdir /tmp/dir-2"]);
+    expect(page3.items.map(e => e.summary)).toEqual(["Mkdir /tmp/dir-1"]);
+  });
 });
