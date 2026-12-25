@@ -1366,7 +1366,7 @@ export function EnvironmentView({
   const activeNodeGroup = useMemo(() => {
     if (!session?.groupId) return null;
     return groups.find((g) => g.id === session.groupId) ?? null;
-  }, [groups, session?.groupId]);
+  }, [groups, session]);
 
   const activeGroupSnippets = useMemo(
     () =>

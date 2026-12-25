@@ -389,7 +389,6 @@ export default function App() {
   const [activityNow, setActivityNow] = useState<number>(() => Date.now());
   const [pendingSnippetRun, setPendingSnippetRun] = useState<{ nonce: number; snippet: QuickSnippet; insertOnly?: boolean } | null>(null);
   const snippetsMigratedRef = useRef(false);
-  const snippetRunSeqRef = useRef(0);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [focusedGroupId, setFocusedGroupId] = useState<string>("");
   const [pendingDeleteGroupId, setPendingDeleteGroupId] = useState<string>("");
@@ -3090,8 +3089,7 @@ export default function App() {
                   icon: <Sparkles size={14} style={{ color: snippet.updatedBy === "ai" ? "#a855f7" : "hsl(var(--primary))" }} />,
                   run: () => {
                     setActiveTab("terminal");
-                    snippetRunSeqRef.current += 1;
-                    setPendingSnippetRun({ nonce: snippetRunSeqRef.current, snippet });
+                    setPendingSnippetRun(prev => ({ nonce: (prev?.nonce ?? 0) + 1, snippet }));
                   },
                 }));
               })() : []),

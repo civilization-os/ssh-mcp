@@ -1260,8 +1260,9 @@ export function TerminalPanel({
           ? (lang === "zh" ? "✓ 快捷命令已更新" : "✓ Snippet updated")
           : (lang === "zh" ? "✓ 已添加快捷命令（AI 实时可见）" : "✓ Snippet saved (visible to AI)")
       );
-    } catch (err: any) {
-      showToast(err?.message || (lang === "zh" ? "保存失败" : "Failed to save"));
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "";
+      showToast(msg || (lang === "zh" ? "保存失败" : "Failed to save"));
     } finally {
       setIsSavingSnippet(false);
     }
@@ -1385,10 +1386,19 @@ export function TerminalPanel({
           ? `✓ 导入 ${data.imported ?? 0} 条，跳过 ${data.skipped ?? 0} 条`
           : `✓ Imported ${data.imported ?? 0}, skipped ${data.skipped ?? 0}`
       );
-    } catch (err: any) {
-      showToast(err?.message || (lang === "zh" ? "导入失败" : "Import failed"));
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "";
+      showToast(msg || (lang === "zh" ? "导入失败" : "Import failed"));
     }
   };
+
+  const handleSnippetChipClick = useCallback((item: QuickSnippet, isConfirming: boolean, shiftKey: boolean) => {
+    if (isConfirming) {
+      clearPendingSnippetActions();
+      return;
+    }
+    triggerSnippet(item, shiftKey);
+  }, [clearPendingSnippetActions, triggerSnippet]);
 
   const handleSubmitVarSnippet = (insertOnly: boolean) => {
     if (!activeVarSnippet) return;
@@ -2082,13 +2092,8 @@ export function TerminalPanel({
                       >
                         <button
                           type="button"
-                          onClick={(e) => {
-                            if (isConfirming) {
-                              clearPendingSnippetActions();
-                              return;
-                            }
-                            triggerSnippet(item, e.shiftKey);
-                          }}
+                          // eslint-disable-next-line react-hooks/refs -- invoked strictly in click event handler
+                          onClick={(e) => handleSnippetChipClick(item, isConfirming, e.shiftKey)}
                           className="terminal-cmd-chip"
                           title={buildSnippetTooltip(item)}
                         >
