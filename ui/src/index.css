@@ -31,6 +31,35 @@
   --ring: 173 80% 50%;
   
   --radius: 0.5rem;
+
+  /* Material Design 3 (M3 Expressive) Tokens */
+  color-scheme: dark;
+  accent-color: hsl(var(--primary));
+
+  --md-shape-xs: 4px;
+  --md-shape-sm: 8px;
+  --md-shape-md: 12px;
+  --md-shape-lg: 16px;
+  --md-shape-xl: 24px;
+  --md-shape-full: 9999px;
+
+  --md-state-hover: 0.08;
+  --md-state-focus: 0.12;
+  --md-state-pressed: 0.12;
+
+  --md-duration-fast: 140ms;
+  --md-duration-medium: 240ms;
+  --md-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  --md-surface-lowest: color-mix(in oklab, hsl(var(--background)) 92%, black);
+  --md-surface-low: hsl(var(--background));
+  --md-surface: hsl(var(--card));
+  --md-surface-high: color-mix(in oklab, hsl(var(--card)) 88%, hsl(var(--foreground)));
+  --md-surface-highest: color-mix(in oklab, hsl(var(--card)) 80%, hsl(var(--foreground)));
+
+  --md-elevation-1: 0 1px 2px rgb(0 0 0 / 0.28), 0 1px 3px 1px rgb(0 0 0 / 0.16);
+  --md-elevation-2: 0 2px 6px rgb(0 0 0 / 0.34), 0 1px 2px rgb(0 0 0 / 0.2);
+  --md-elevation-3: 0 12px 32px rgb(0 0 0 / 0.44), 0 2px 8px rgb(0 0 0 / 0.24), inset 0 1px 0 rgb(255 255 255 / 0.05);
 }
 
 /* Midnight Carbon Theme */
@@ -1236,8 +1265,8 @@ table th,
 }
 
 .terminal-cmd-input:focus {
-  border-color: #2dd4bf;
-  width: 220px;
+  border-color: hsl(var(--ring));
+  box-shadow: 0 0 0 2px hsl(var(--ring) / 0.16);
 }
 
 .terminal-cmd-send {
@@ -3727,6 +3756,21 @@ table th,
 }
 
 /* Shared Light-Group Overrides (applies to both Daylight & Warm Paper) */
+[data-theme-group="light"] {
+  color-scheme: light;
+  accent-color: hsl(var(--primary));
+
+  --md-surface-lowest: hsl(var(--card));
+  --md-surface-low: color-mix(in oklab, hsl(var(--background)) 96%, hsl(var(--foreground)));
+  --md-surface: hsl(var(--background));
+  --md-surface-high: color-mix(in oklab, hsl(var(--background)) 92%, hsl(var(--foreground)));
+  --md-surface-highest: color-mix(in oklab, hsl(var(--background)) 86%, hsl(var(--foreground)));
+
+  --md-elevation-1: 0 1px 2px rgb(15 23 42 / 0.08), 0 1px 3px 1px rgb(15 23 42 / 0.04);
+  --md-elevation-2: 0 3px 8px rgb(15 23 42 / 0.1), 0 1px 3px rgb(15 23 42 / 0.06);
+  --md-elevation-3: 0 16px 40px rgb(15 23 42 / 0.14), 0 4px 12px rgb(15 23 42 / 0.08);
+}
+
 [data-theme-group="light"] .desktop-titlebar,
 [data-theme-group="light"] .command-rail,
 [data-theme-group="light"] .session-context-bar,
@@ -7691,4 +7735,208 @@ table th,
   word-break: break-all;
   max-height: 140px;
   overflow-y: auto;
+}
+
+/* ==========================================================================
+   Material Design 3 (M3 Expressive) & Modern Web Guidance Polish Layer
+   - Clear :focus-visible rings (keyboard-only, >= 3:1 contrast)
+   - Tactile press & compositor-friendly spring open motion
+   - Elevation Level 3 surfaces & shape scale for popovers/dialogs
+   - Keyboard-reachable hover actions (:focus-within & touch devices)
+   - Native scrollbar theming, ::selection, tabular numerals & forced colors
+   ========================================================================== */
+
+:root {
+  scrollbar-color: hsl(var(--border)) transparent;
+}
+
+[data-theme-group="light"] {
+  scrollbar-color: color-mix(in oklab, hsl(var(--muted-foreground)) 48%, transparent) transparent;
+}
+
+::selection {
+  background: hsl(var(--primary) / 0.28);
+  color: hsl(var(--foreground));
+}
+
+/* Clear keyboard-only focus indicator across all interactive controls */
+:where(
+  a,
+  button,
+  input,
+  select,
+  textarea,
+  summary,
+  [role="button"],
+  [role="tab"],
+  [tabindex]:not([tabindex="-1"])
+):focus-visible {
+  outline: 2px solid hsl(var(--ring)) !important;
+  outline-offset: 2px !important;
+}
+
+/* Avoid double border/outline inside embedded search boxes; highlight container instead */
+.terminal-snippet-search-box:focus-within,
+.terminal-search-bar:focus-within,
+.cmd-palette-input-row:focus-within {
+  border-color: hsl(var(--ring));
+  box-shadow: 0 0 0 2px hsl(var(--ring) / 0.18);
+}
+
+.terminal-snippet-search-box input:focus-visible,
+.terminal-search-bar input:focus-visible,
+.cmd-palette-input-row input:focus-visible {
+  outline: none !important;
+}
+
+/* Subtle M3 tactile press feedback & state-layer transitions */
+:where(
+  .shadcn-btn,
+  .rail-nav-item,
+  .terminal-action-btn,
+  .terminal-cmd-chip,
+  .terminal-snippet-scope-tab,
+  .terminal-snippet-scope-btn,
+  .terminal-snippet-pin-toggle,
+  .cmd-palette-trigger
+) {
+  transition:
+    background-color var(--md-duration-fast) var(--md-ease-standard),
+    border-color var(--md-duration-fast) var(--md-ease-standard),
+    color var(--md-duration-fast) var(--md-ease-standard),
+    box-shadow var(--md-duration-fast) var(--md-ease-standard),
+    scale var(--md-duration-fast) var(--md-ease-standard);
+}
+
+:where(
+  .shadcn-btn,
+  .terminal-action-btn,
+  .terminal-cmd-chip,
+  .terminal-snippet-scope-tab,
+  .terminal-snippet-scope-btn,
+  .terminal-snippet-pin-toggle
+):active:not(:disabled) {
+  scale: 0.97;
+}
+
+/* Keyboard & touch reachability for snippet hover actions */
+.terminal-cmd-chip-wrap:focus-within:not(.is-confirm-delete) .terminal-cmd-chip {
+  padding-right: 64px;
+}
+
+.terminal-cmd-chip-wrap:focus-within .terminal-cmd-chip-act,
+.terminal-cmd-chip-wrap:focus-within .terminal-cmd-chip-del {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: none) {
+  .terminal-cmd-chip-wrap:not(.is-confirm-delete) .terminal-cmd-chip {
+    padding-right: 64px;
+  }
+
+  .terminal-cmd-chip-wrap .terminal-cmd-chip-act,
+  .terminal-cmd-chip-wrap .terminal-cmd-chip-del {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+/* Keep numeric readouts aligned without layout jitter */
+.terminal-size-badge,
+.terminal-snippet-scope-count,
+.terminal-search-count,
+.audit-count-badge,
+.env-badge,
+.terminal-heartbeat-badge {
+  font-variant-numeric: tabular-nums;
+}
+
+/* M3 Elevation Level 3 + trigger-origin spring open for popovers & dialogs */
+.terminal-options-popover,
+.terminal-highlight-popover {
+  border-radius: var(--md-shape-md);
+  box-shadow: var(--md-elevation-3);
+  transform-origin: top right;
+  animation: md-fade-in var(--md-duration-fast) var(--md-ease-standard) both;
+}
+
+.cmd-palette-dialog {
+  border-radius: var(--md-shape-lg);
+  box-shadow: var(--md-elevation-3);
+}
+
+.terminal-snippet-vars-bar,
+.terminal-snippet-creator {
+  animation: md-fade-in var(--md-duration-fast) var(--md-ease-standard) both;
+}
+
+@keyframes md-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes md-popover-spring {
+  from {
+    opacity: 0;
+    scale: 0.94;
+    translate: 0 -4px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .terminal-options-popover,
+  .terminal-highlight-popover {
+    animation: md-popover-spring 220ms ease-out both;
+    animation: md-popover-spring 260ms linear(0, 0.45 15%, 1.06 38%, 0.98 60%, 1.01 80%, 1) both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(
+    .shadcn-btn,
+    .terminal-action-btn,
+    .terminal-cmd-chip,
+    .terminal-snippet-scope-tab,
+    .terminal-snippet-scope-btn,
+    .terminal-snippet-pin-toggle
+  ):active:not(:disabled) {
+    scale: none;
+  }
+}
+
+/* Windows High Contrast / Forced Colors fallback */
+@media (forced-colors: active) {
+  .shadcn-btn,
+  .shadcn-card,
+  .terminal-cmd-chip,
+  .terminal-options-popover,
+  .terminal-highlight-popover,
+  .cmd-palette-dialog {
+    border: 1px solid CanvasText;
+  }
+
+  .rail-nav-item.is-active,
+  .terminal-snippet-scope-tab.is-active,
+  .terminal-snippet-scope-btn.is-active,
+  .terminal-tab-pill.is-active {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+/* Legacy scrollbar fallback when scrollbar-color is unsupported */
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: hsl(var(--border));
+    border-radius: 9999px;
+  }
 }

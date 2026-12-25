@@ -2,6 +2,16 @@
 
 本文件记录 `ssh-mcp` 各桌面端与服务端版本的主要功能更新与问题修复。
 
+## v2.8.1 (2026-12-25)
+
+### 体验与视觉优化 (UI & Accessibility)
+- **参照 Google Material Design 3（M3 Expressive）升级桌面端 UI 规范层**：
+  - 在 `ui/index.html` 补充 `<meta name="color-scheme" content="dark light" />`，在 `:root` 与 `[data-theme-group="light"]` 声明 `color-scheme`、`accent-color` 和主题化 `::selection`，原生表单控件、滚动条与选区完整适配全部 5 套主题。
+  - 引入 M3 Surface Tonal Container 阶梯、Shape 圆角阶梯、Elevation Level 1–3 阴影阶梯、State Layer 透明度与 Motion 时长/缓动设计令牌。
+  - 全局补充高对比度 `:focus-visible` 键盘焦点环（避免鼠标点击干扰），内嵌搜索框改用 `:focus-within` 容器高亮；快捷命令悬停操作（置顶、填入、编辑、删除）同步支持 `:focus-within` 与 `@media (hover: none)`。
+  - 为按钮、导航项、快捷命令芯片与筛选标签补充轻盈按压反馈（`scale: 0.97`，遵守 `prefers-reduced-motion`），为终端工具与突出色下拉面板添加 Elevation Level 3 与 `transform-origin` 弹簧展开动画。
+  - 修复 `.terminal-cmd-input:focus` 宽度跳变引起的工具栏抖动；统一数字角标与尺寸徽章使用 `tabular-nums`；补充标准 `scrollbar-color`（含旧版 WebKit 回退）与 Windows `forced-colors` 高对比度模式兜底。
+
 ## v2.8.0 (2026-12-25)
 
 ### 新增与优化 (Features & Improvements)
