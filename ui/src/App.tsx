@@ -1106,17 +1106,19 @@ export default function App() {
 
         {/* Tab Selection - Upgraded */}
         {selectedSessionId && (
-          <div className="rail-navigation" style={{
-            padding: "6px 0",
-            borderBottom: "1px solid hsl(var(--border))",
-            display: "flex",
-            flexDirection: "column",
-            gap: "2px",
-            alignItems: "stretch",
-            alignSelf: "stretch",
-            position: "relative",
-            flexShrink: 0
-          }}>
+          <nav
+            aria-label={lang === "zh" ? "主导航" : "Primary navigation"}
+            className={`rail-navigation${sidebarCollapsed ? " is-collapsed" : ""}`}
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: "2px",
+              alignItems: "stretch",
+              alignSelf: sidebarCollapsed ? "center" : "stretch",
+              position: "relative",
+              flexShrink: 0
+            }}
+          >
             {([
               { id: "terminal", icon: <TerminalSquare size={16} />, label: t("tabTerminal") },
               { id: "sftp",     icon: <FileText size={16} />, label: t("tabSftp") },
@@ -1126,39 +1128,35 @@ export default function App() {
             ] satisfies Array<{ id: "terminal" | "sftp" | "monitor" | "environment" | "audit"; icon: React.ReactNode; label: string }>).map(tab => {
               const isActive = activeTab === tab.id;
               return (
-                <div
+                <button
                   key={tab.id}
+                  type="button"
                   onClick={() => setActiveTab(tab.id)}
                   title={sidebarCollapsed ? tab.label : undefined}
+                  aria-current={isActive ? "page" : undefined}
                   className={`rail-nav-item ${isActive ? "is-active" : ""}`}
                   style={{
                     display: "flex",
                     alignItems: "center",
-                    padding: "8px 12px",
-                    width: sidebarCollapsed ? "40px" : "100%",
+                    padding: sidebarCollapsed ? "0" : "8px 12px",
+                    width: sidebarCollapsed ? "36px" : "100%",
                     height: "36px",
-                    borderRadius: "6px",
                     cursor: "pointer",
                     fontSize: "13px",
                     fontWeight: isActive ? 600 : 500,
                     position: "relative",
                     border: "none",
-                    justifyContent: "flex-start",
-                    overflow: "hidden",
-                    whiteSpace: "nowrap"
+                    background: "transparent",
+                    justifyContent: sidebarCollapsed ? "center" : "flex-start",
+                    whiteSpace: "nowrap",
+                    textAlign: "left",
                   }}
                 >
                   {isActive && (
                     <motion.div
                       layoutId="activeRailTabIndicator"
-                      style={{
-                        position: "absolute",
-                        inset: 0,
-                        borderRadius: "6px",
-                        background: "hsl(var(--accent))",
-                        zIndex: 0,
-                      }}
-                      transition={{ type: "spring", stiffness: 450, damping: 32 }}
+                      className="rail-nav-active-pill"
+                      transition={{ type: "spring", stiffness: 460, damping: 36, mass: 0.85 }}
                     />
                   )}
                   <div style={{ 
@@ -1177,17 +1175,21 @@ export default function App() {
                   <span style={{ 
                     position: "absolute",
                     left: "38px",
+                    right: "10px",
+                    zIndex: 1,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
                     opacity: sidebarCollapsed ? 0 : 1,
-                    transition: "opacity 0.2s ease",
-                    pointerEvents: sidebarCollapsed ? "none" : "auto",
+                    transition: "opacity 0.16s ease",
+                    pointerEvents: "none",
                     whiteSpace: "nowrap"
                   }}>
                     {tab.label}
                   </span>
-                </div>
+                </button>
               );
             })}
-          </div>
+          </nav>
         )}
 
         {/* Sessions Section */}

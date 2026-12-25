@@ -1,34 +1,34 @@
 @import "@xterm/xterm/css/xterm.css";
 
 :root {
-  /* Crisp Dark Theme Variables */
-  --background: 222 47% 6%;
-  --foreground: 210 40% 98%;
+  /* Comfortable Ocean Dark Theme Variables (~12.4-13.4:1 contrast) */
+  --background: 218 30% 11%;
+  --foreground: 213 28% 89%;
   
-  --card: 222 47% 8%;
-  --card-foreground: 210 40% 98%;
+  --card: 218 28% 14%;
+  --card-foreground: 213 28% 89%;
   
-  --popover: 222 47% 8%;
-  --popover-foreground: 210 40% 98%;
+  --popover: 218 28% 15%;
+  --popover-foreground: 213 28% 89%;
   
-  --primary: 173 80% 50%;
-  --primary-foreground: 222 47% 6%;
+  --primary: 173 58% 52%;
+  --primary-foreground: 218 35% 9%;
   
-  --secondary: 217 33% 15%;
-  --secondary-foreground: 210 40% 98%;
+  --secondary: 217 24% 19%;
+  --secondary-foreground: 213 26% 88%;
   
-  --muted: 217 33% 15%;
-  --muted-foreground: 215 20% 65%;
+  --muted: 217 24% 19%;
+  --muted-foreground: 215 16% 66%;
   
-  --accent: 217 33% 15%;
-  --accent-foreground: 173 80% 50%;
+  --accent: 192 28% 20%;
+  --accent-foreground: 173 62% 64%;
   
-  --destructive: 0 84.2% 60.2%;
+  --destructive: 0 72% 62%;
   --destructive-foreground: 0 0% 98%;
   
-  --border: 217 33% 18%;
-  --input: 217 33% 18%;
-  --ring: 173 80% 50%;
+  --border: 216 22% 24%;
+  --input: 216 22% 24%;
+  --ring: 173 58% 52%;
   
   --radius: 0.5rem;
 
@@ -62,101 +62,101 @@
   --md-elevation-3: 0 12px 32px rgb(0 0 0 / 0.44), 0 2px 8px rgb(0 0 0 / 0.24), inset 0 1px 0 rgb(255 255 255 / 0.05);
 }
 
-/* Midnight Carbon Theme */
+/* Midnight Carbon Theme (~12.6-13.6:1 contrast) */
 [data-theme="midnight"] {
-  --background: 225 18% 4%;
-  --foreground: 240 5% 96%;
-  --card: 225 14% 7%;
-  --card-foreground: 240 5% 96%;
-  --popover: 225 14% 7%;
-  --popover-foreground: 240 5% 96%;
-  --primary: 213 94% 68%;
-  --primary-foreground: 225 18% 4%;
-  --secondary: 240 6% 14%;
-  --secondary-foreground: 240 5% 96%;
-  --muted: 240 6% 14%;
-  --muted-foreground: 240 5% 64%;
-  --accent: 213 40% 16%;
-  --accent-foreground: 213 94% 72%;
-  --border: 240 6% 17%;
-  --input: 240 6% 17%;
-  --ring: 213 94% 68%;
+  --background: 225 12% 10%;
+  --foreground: 240 8% 89%;
+  --card: 225 11% 13%;
+  --card-foreground: 240 8% 89%;
+  --popover: 225 11% 14%;
+  --popover-foreground: 240 8% 89%;
+  --primary: 213 72% 66%;
+  --primary-foreground: 225 18% 8%;
+  --secondary: 228 9% 19%;
+  --secondary-foreground: 240 8% 88%;
+  --muted: 228 9% 19%;
+  --muted-foreground: 228 8% 65%;
+  --accent: 214 28% 20%;
+  --accent-foreground: 213 78% 74%;
+  --border: 225 10% 23%;
+  --input: 225 10% 23%;
+  --ring: 213 72% 66%;
 }
 
-/* Amber Ops Theme */
+/* Amber Ops Theme (~12.3-13.5:1 contrast) */
 [data-theme="amber"] {
-  --background: 30 22% 6%;
-  --foreground: 38 33% 95%;
-  --card: 30 18% 9%;
-  --card-foreground: 38 33% 95%;
-  --popover: 30 18% 9%;
-  --popover-foreground: 38 33% 95%;
-  --primary: 38 92% 50%;
-  --primary-foreground: 30 22% 6%;
-  --secondary: 30 14% 16%;
-  --secondary-foreground: 38 33% 95%;
-  --muted: 30 14% 16%;
-  --muted-foreground: 32 14% 62%;
-  --accent: 36 45% 17%;
-  --accent-foreground: 43 96% 58%;
-  --border: 30 14% 19%;
-  --input: 30 14% 19%;
-  --ring: 38 92% 50%;
+  --background: 30 14% 11%;
+  --foreground: 38 24% 89%;
+  --card: 30 13% 14%;
+  --card-foreground: 38 24% 89%;
+  --popover: 30 13% 15%;
+  --popover-foreground: 38 24% 89%;
+  --primary: 37 72% 56%;
+  --primary-foreground: 30 24% 9%;
+  --secondary: 30 12% 20%;
+  --secondary-foreground: 38 22% 88%;
+  --muted: 30 12% 20%;
+  --muted-foreground: 34 12% 64%;
+  --accent: 34 28% 21%;
+  --accent-foreground: 40 78% 66%;
+  --border: 30 11% 24%;
+  --input: 30 11% 24%;
+  --ring: 37 72% 56%;
 }
 
-/* Daylight Light Theme */
+/* Daylight Light Theme (~13.7:1 body, 5.33:1 primary AA) */
 [data-theme="daylight"] {
-  --background: 210 40% 98%;
-  --foreground: 222 47% 11%;
-  --card: 0 0% 100%;
-  --card-foreground: 222 47% 11%;
-  --popover: 0 0% 100%;
-  --popover-foreground: 222 47% 11%;
-  --primary: 173 80% 34%;
-  --primary-foreground: 0 0% 100%;
-  --secondary: 210 30% 96%;
-  --secondary-foreground: 222 47% 15%;
-  --muted: 210 30% 96%;
-  --muted-foreground: 215 16% 42%;
-  --accent: 173 55% 93%;
-  --accent-foreground: 173 80% 25%;
-  --destructive: 0 84.2% 60.2%;
-  --destructive-foreground: 0 0% 98%;
-  --border: 214 24% 89%;
-  --input: 214 24% 89%;
-  --ring: 173 80% 34%;
+  --background: 210 28% 96%;
+  --foreground: 220 28% 17%;
+  --card: 210 25% 99%;
+  --card-foreground: 220 28% 17%;
+  --popover: 210 25% 99%;
+  --popover-foreground: 220 28% 17%;
+  --primary: 174 72% 27%;
+  --primary-foreground: 0 0% 99%;
+  --secondary: 210 24% 93%;
+  --secondary-foreground: 220 24% 20%;
+  --muted: 210 24% 93%;
+  --muted-foreground: 215 15% 40%;
+  --accent: 173 42% 91%;
+  --accent-foreground: 174 76% 22%;
+  --destructive: 0 72% 50%;
+  --destructive-foreground: 0 0% 99%;
+  --border: 214 20% 86%;
+  --input: 214 20% 86%;
+  --ring: 174 72% 27%;
 }
 
 [data-theme="midnight"] .command-rail,
 [data-theme="midnight"] .session-context-bar,
 [data-theme="midnight"] .terminal-toolbar,
 [data-theme="midnight"] .cmd-palette-dialog {
-  background: #0b0c10;
-  border-color: #20222a;
+  background: #1a1c22;
+  border-color: #343741;
 }
 
 [data-theme="midnight"] .workspace-panel,
 [data-theme="midnight"] .app-shell {
-  background: #07080a;
+  background: #16181d;
 }
 
 [data-theme="amber"] .command-rail,
 [data-theme="amber"] .session-context-bar,
 [data-theme="amber"] .terminal-toolbar,
 [data-theme="amber"] .cmd-palette-dialog {
-  background: #14110d;
-  border-color: #2c241b;
+  background: #25201b;
+  border-color: #423a31;
 }
 
 [data-theme="amber"] .workspace-panel,
 [data-theme="amber"] .app-shell {
-  background: #0f0d0a;
+  background: #1b1713;
 }
 
 [data-theme="daylight"] .app-shell,
 [data-theme="daylight"] .workspace-panel {
-  background: #f1f5f9;
-  color: #0f172a;
+  background: #f2f5f8;
+  color: #1f2737;
 }
 
 [data-theme="daylight"] .command-rail {
@@ -1059,8 +1059,8 @@ table th,
   align-items: stretch;
   gap: 6px;
   padding: 6px 12px;
-  background: #09111c;
-  border-bottom: 1px solid #1a2634;
+  background: hsl(var(--card));
+  border-bottom: 1px solid hsl(var(--border));
   animation: fadeIn 0.15s ease;
 }
 
@@ -2830,12 +2830,12 @@ table th,
 
 .command-rail {
   position: relative;
-  color: #dce6ee;
-  border-right: 1px solid #1a2634;
+  color: #dbe2eb;
+  border-right: 1px solid hsl(var(--border));
   background:
-    radial-gradient(circle at 20% -10%, rgba(45, 212, 191, 0.15), transparent 28%),
-    linear-gradient(180deg, #111b26 0%, #0b131c 100%);
-  box-shadow: 16px 0 44px rgba(4, 10, 18, 0.12);
+    radial-gradient(circle at 20% -10%, rgba(62, 204, 187, 0.11), transparent 32%),
+    linear-gradient(180deg, #1b2330 0%, #141a24 100%);
+  box-shadow: 16px 0 44px rgba(10, 16, 26, 0.16);
 }
 
 .command-rail::after {
@@ -3734,25 +3734,27 @@ table th,
 }
 
 
-/* Warm Paper Light Theme Variables */
+/* Warm Paper Light Theme Variables (~12.6:1 body, 6.23:1 primary AA) */
 [data-theme="paper"] {
-  --background: 40 33% 97%;
-  --foreground: 24 10% 15%;
-  --card: 0 0% 100%;
-  --card-foreground: 24 10% 15%;
-  --popover: 0 0% 100%;
-  --popover-foreground: 24 10% 15%;
-  --primary: 32 90% 37%;
-  --primary-foreground: 40 50% 99%;
-  --secondary: 38 28% 94%;
-  --secondary-foreground: 24 10% 18%;
-  --muted: 38 28% 94%;
-  --muted-foreground: 25 8% 42%;
-  --accent: 36 65% 92%;
-  --accent-foreground: 32 90% 28%;
-  --border: 36 20% 87%;
-  --input: 36 20% 87%;
-  --ring: 32 90% 37%;
+  --background: 40 28% 96%;
+  --foreground: 26 12% 18%;
+  --card: 40 30% 99%;
+  --card-foreground: 26 12% 18%;
+  --popover: 40 30% 99%;
+  --popover-foreground: 26 12% 18%;
+  --primary: 30 78% 31%;
+  --primary-foreground: 40 40% 98%;
+  --secondary: 38 24% 93%;
+  --secondary-foreground: 26 12% 20%;
+  --muted: 38 24% 93%;
+  --muted-foreground: 26 10% 40%;
+  --accent: 36 48% 90%;
+  --accent-foreground: 30 80% 25%;
+  --destructive: 0 70% 48%;
+  --destructive-foreground: 40 40% 98%;
+  --border: 35 18% 84%;
+  --input: 35 18% 84%;
+  --ring: 30 78% 31%;
 }
 
 /* Shared Light-Group Overrides (applies to both Daylight & Warm Paper) */
@@ -4141,11 +4143,7 @@ table th,
 }
 
 /* 4. Sidebar Navigation Container, Kbd Badges & Session Card Badges */
-[data-theme-group="light"] .rail-navigation {
-  background: transparent !important;
-  border-color: transparent !important;
-  padding: 2px 0 !important;
-}
+/* (Padding, radius, and active pill geometry are unified in the recessed switcher rules below) */
 
 [data-theme-group="light"] .cmd-palette-trigger kbd,
 [data-theme-group="light"] .cmd-palette-input-row kbd {
@@ -4179,20 +4177,20 @@ table th,
    Light-Group Fixes for Desktop Settings Dialog & Sidebar Navigation
    ========================================================================== */
 
-/* 1. Sidebar Navigation Hover & Active */
+/* 1. Sidebar Navigation Hover & Active (background/indicator live exclusively on .rail-nav-active-pill) */
 [data-theme-group="light"] .rail-nav-item {
   color: hsl(var(--muted-foreground)) !important;
 }
 
-[data-theme-group="light"] .rail-nav-item:hover {
+[data-theme-group="light"] .rail-nav-item:hover:not(.is-active) {
   color: hsl(var(--foreground)) !important;
   background: hsl(var(--secondary)) !important;
 }
 
 [data-theme-group="light"] .rail-nav-item.is-active {
   color: hsl(var(--accent-foreground)) !important;
-  background: hsl(var(--accent)) !important;
-  box-shadow: inset 2px 0 0 hsl(var(--primary)) !important;
+  background: transparent !important;
+  box-shadow: none !important;
 }
 
 /* 2. Application Settings Dialog Header, Cards & Footer */
@@ -5392,25 +5390,64 @@ table th,
   box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.4) !important;
 }
 
-/* Recessed Channel Switcher Bank */
+/* Recessed Channel Switcher Bank — concentric radius: outer 12px = padding 5px + inner 7px */
 .rail-navigation {
   margin: 8px 12px 2px !important;
   padding: 5px !important;
-  border-radius: 11px !important;
+  border-radius: 12px !important;
   border: 1px solid rgba(255, 255, 255, 0.06) !important;
   background: rgba(0, 0, 0, 0.28) !important;
   box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(255, 255, 255, 0.05) !important;
 }
 
+.rail-navigation.is-collapsed {
+  margin: 8px auto 2px !important;
+  padding: 4px !important;
+}
+
 .rail-nav-item {
   border-radius: 7px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.rail-nav-item:hover:not(.is-active) {
+  background: rgba(255, 255, 255, 0.045) !important;
 }
 
 .rail-nav-item.is-active {
+  color: hsl(var(--foreground)) !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Single source of truth for the sliding active pill (zero ghosting / clipping) */
+.rail-nav-active-pill {
+  position: absolute;
+  inset: 0;
+  border-radius: 7px;
+  background: color-mix(in oklab, hsl(var(--primary)) 16%, hsl(var(--card)));
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    inset 3px 0 0 hsl(var(--primary)),
-    0 2px 6px rgba(0, 0, 0, 0.35) !important;
+    0 2px 6px rgba(0, 0, 0, 0.32);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.rail-nav-active-pill::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 18px;
+  border-radius: 0 3px 3px 0;
+  background: hsl(var(--primary));
+}
+
+.rail-navigation.is-collapsed .rail-nav-active-pill::before {
+  display: none;
 }
 
 /* Tactile Server Rack Blades */
@@ -5532,17 +5569,30 @@ table th,
 }
 
 [data-theme-group="light"] .rail-navigation {
+  margin: 8px 12px 2px !important;
+  padding: 5px !important;
+  border-radius: 12px !important;
   border: 1px solid hsl(var(--border)) !important;
   background: hsl(var(--background)) !important;
   box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.07), 0 1px 0 rgba(255, 255, 255, 0.9) !important;
 }
 
+[data-theme-group="light"] .rail-navigation.is-collapsed {
+  margin: 8px auto 2px !important;
+  padding: 4px !important;
+}
+
 [data-theme-group="light"] .rail-nav-item.is-active {
-  background: hsl(var(--card)) !important;
+  color: hsl(var(--accent-foreground)) !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+[data-theme-group="light"] .rail-nav-active-pill {
+  background: hsl(var(--accent));
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    inset 3px 0 0 hsl(var(--primary)),
-    0 1px 4px rgba(15, 23, 42, 0.08) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    0 1px 3px rgba(15, 23, 42, 0.08);
 }
 
 [data-theme-group="light"] .session-card {
