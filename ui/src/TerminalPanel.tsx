@@ -2331,6 +2331,14 @@ export function TerminalPanel({
         className={`terminal-shell-frame${agentActivity ? " is-ai-active" : ""}`}
         style={{ backgroundColor: getThemePreset(themeId).xterm.background }}
       >
+        {agentActivity && (
+          <div className="terminal-aurora-overlay" aria-hidden="true">
+            <span className="aurora-blob aurora-top" />
+            <span className="aurora-blob aurora-right" />
+            <span className="aurora-blob aurora-bottom" />
+            <span className="aurora-blob aurora-left" />
+          </div>
+        )}
         {searchOpen && (
           <div className="terminal-search-bar">
             <Search size={13} style={{ color: "hsl(var(--muted-foreground))", flexShrink: 0 }} />

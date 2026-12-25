@@ -27,7 +27,7 @@ const AuditView = lazy(() => import("./AuditView").then(m => ({ default: m.Audit
 
 gsap.registerPlugin(useGSAP);
 import {
-  Activity, Bot, ChevronDown, ChevronLeft, ChevronRight, FileText, FolderPlus, GripVertical, History, Layers, NotebookText,
+  Activity, Bot, ChevronDown, ChevronLeft, ChevronRight, FileText, FolderPlus, GripVertical, History, Info, Layers, NotebookText,
   Pencil, Plus, Server, Search, ShieldCheck, Sparkles, TerminalSquare, Trash2, Key, Lock, X, Globe, Palette
 } from "lucide-react";
 
@@ -204,6 +204,7 @@ function SessionItem({
   isJustLanded,
   agentActivities,
   onOpenAgentPopover,
+  onOpenInfoPopover,
   onSelect, 
   onEdit, 
   onDelete, 
@@ -218,6 +219,7 @@ function SessionItem({
   isJustLanded?: boolean;
   agentActivities?: AgentActivityInfo[];
   onOpenAgentPopover?: (sess: SshSession, anchorRect: DOMRect) => void;
+  onOpenInfoPopover?: (sess: SshSession, anchorRect: DOMRect) => void;
   onSelect: () => void; 
   onEdit: () => void; 
   onDelete: () => void;
@@ -268,6 +270,17 @@ function SessionItem({
               <small>{sess.username}@{sess.host}:{sess.port}</small>
             </div>
             <div className="session-card-actions">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenInfoPopover?.(sess, e.currentTarget.getBoundingClientRect());
+                }}
+                title={lang === "zh" ? "查看会话信息" : "Session info"}
+                aria-label={lang === "zh" ? "查看会话信息" : "Session info"}
+              >
+                <Info size={13} />
+              </button>
               <button
                 onClick={(e) => { e.stopPropagation(); onEdit(); }}
                 aria-label={lang === "zh" ? "编辑服务器" : "Edit server"}
@@ -370,6 +383,9 @@ export default function App() {
   const [agentActivityByShell, setAgentActivityByShell] = useState<Record<string, AgentActivityInfo[]>>({});
   const [agentPopover, setAgentPopover] = useState<{ sessionId: string; sessionLabel: string; top: number; left: number } | null>(null);
   const agentPopoverRef = useRef<HTMLDivElement>(null);
+  const [sessionInfoPopover, setSessionInfoPopover] = useState<{ sessionId: string; top: number; left: number } | null>(null);
+  const sessionInfoPopoverRef = useRef<HTMLDivElement>(null);
+  const [copiedSessionField, setCopiedSessionField] = useState("");
   const [activityNow, setActivityNow] = useState<number>(() => Date.now());
   const [pendingSnippetRun, setPendingSnippetRun] = useState<{ nonce: number; snippet: QuickSnippet; insertOnly?: boolean } | null>(null);
   const snippetsMigratedRef = useRef(false);
@@ -1024,14 +1040,21 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!agentPopover) return;
+    if (!agentPopover && !sessionInfoPopover) return;
     const onMouseDown = (e: MouseEvent) => {
-      if (agentPopoverRef.current && !agentPopoverRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (agentPopover && agentPopoverRef.current && !agentPopoverRef.current.contains(target)) {
         setAgentPopover(null);
+      }
+      if (sessionInfoPopover && sessionInfoPopoverRef.current && !sessionInfoPopoverRef.current.contains(target)) {
+        setSessionInfoPopover(null);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setAgentPopover(null);
+      if (e.key === "Escape") {
+        setAgentPopover(null);
+        setSessionInfoPopover(null);
+      }
     };
     window.addEventListener("mousedown", onMouseDown);
     window.addEventListener("keydown", onKeyDown);
@@ -1039,9 +1062,10 @@ export default function App() {
       window.removeEventListener("mousedown", onMouseDown);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [agentPopover]);
+  }, [agentPopover, sessionInfoPopover]);
 
   const openAgentPopoverForSession = (sess: SshSession, rect: DOMRect) => {
+    setSessionInfoPopover(null);
     if (agentPopover?.sessionId === sess.id) {
       setAgentPopover(null);
       return;
@@ -1052,6 +1076,20 @@ export default function App() {
       sessionLabel: sess.label,
       top: Math.min(maxTop, Math.max(12, rect.top - 8)),
       left: Math.min(window.innerWidth - 310, rect.right + 12),
+    });
+  };
+
+  const openSessionInfoPopover = (sess: SshSession, rect: DOMRect) => {
+    setAgentPopover(null);
+    if (sessionInfoPopover?.sessionId === sess.id) {
+      setSessionInfoPopover(null);
+      return;
+    }
+    const maxTop = Math.max(12, window.innerHeight - 310);
+    setSessionInfoPopover({
+      sessionId: sess.id,
+      top: Math.min(maxTop, Math.max(12, rect.top - 6)),
+      left: Math.min(window.innerWidth - 316, rect.right + 14),
     });
   };
 
@@ -1477,6 +1515,7 @@ export default function App() {
                 isJustLanded={justLandedSessionId === sess.id}
                 agentActivities={getSessionAgentActivities(sess.id)}
                 onOpenAgentPopover={openAgentPopoverForSession}
+                onOpenInfoPopover={openSessionInfoPopover}
                 lang={lang}
                 pingMs={pingMs}
                 onSelect={() => {
@@ -2769,6 +2808,117 @@ export default function App() {
             </motion.form>
           </motion.div>
         )}
+      </AnimatePresence>
+
+      {/* Session Info Quick Popover */}
+      <AnimatePresence>
+        {sessionInfoPopover && (() => {
+          const infoSess = sessions.find(s => s.id === sessionInfoPopover.sessionId);
+          if (!infoSess) return null;
+          const infoGroup = infoSess.groupId ? groups.find(g => g.id === infoSess.groupId) : undefined;
+          const infoAgents = getSessionAgentActivities(infoSess.id);
+          const shellCount = shells.filter(sh => sh.sessionId === infoSess.id && !sh.closed).length;
+          const copyField = (field: string, text: string) => {
+            void navigator.clipboard?.writeText(text);
+            setCopiedSessionField(field);
+            setTimeout(() => setCopiedSessionField(""), 1200);
+          };
+          const addr = `${infoSess.username}@${infoSess.host}:${infoSess.port}`;
+          return (
+            <motion.div
+              ref={sessionInfoPopoverRef}
+              className="agent-info-popover session-info-popover"
+              style={{ top: `${sessionInfoPopover.top}px`, left: `${sessionInfoPopover.left}px` }}
+              initial={{ opacity: 0, scale: 0.94, x: -6 }}
+              animate={{ opacity: 1, scale: 1, x: 0 }}
+              exit={{ opacity: 0, scale: 0.94, x: -6 }}
+              transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
+              role="dialog"
+              aria-label={lang === "zh" ? "会话信息" : "Session info"}
+            >
+              <div className="agent-info-popover-head">
+                <div className="agent-info-popover-title">
+                  <span className={`session-health ${infoSess.connected ? "is-online" : ""}`}><i /></span>
+                  <strong>{infoSess.label}</strong>
+                  {infoGroup && (
+                    <span
+                      className={`env-tier-pill is-${infoGroup.environment}${getEnvColorStyle(infoGroup.environment, infoGroup.color) ? " has-custom-color" : ""}`}
+                      style={getEnvColorStyle(infoGroup.environment, infoGroup.color)}
+                    >
+                      <i />
+                      {infoGroup.name}
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="agent-info-close-btn"
+                  onClick={() => setSessionInfoPopover(null)}
+                  aria-label="Close"
+                >
+                  <X size={12} />
+                </button>
+              </div>
+              <div className="session-info-kv">
+                <div className="session-info-kv-row">
+                  <span>{lang === "zh" ? "连接" : "Host"}</span>
+                  <button type="button" onClick={() => copyField("addr", addr)} title={lang === "zh" ? "点击复制" : "Click to copy"}>
+                    <code>{addr}</code>
+                    <small>{copiedSessionField === "addr" ? "✓" : ""}</small>
+                  </button>
+                </div>
+                <div className="session-info-kv-row">
+                  <span>ID</span>
+                  <button type="button" onClick={() => copyField("id", infoSess.id)} title={lang === "zh" ? "点击复制 Session ID" : "Copy session ID"}>
+                    <code>{infoSess.id}</code>
+                    <small>{copiedSessionField === "id" ? "✓" : ""}</small>
+                  </button>
+                </div>
+                <div className="session-info-kv-row">
+                  <span>{lang === "zh" ? "认证" : "Auth"}</span>
+                  <span>{infoSess.authType === "privateKey" ? (lang === "zh" ? "私钥" : "Private Key") : (lang === "zh" ? "密码" : "Password")} · {shellCount} PTY</span>
+                </div>
+                {infoSess.role && (
+                  <div className="session-info-kv-row">
+                    <span>{lang === "zh" ? "角色" : "Role"}</span>
+                    <span>{infoSess.role}</span>
+                  </div>
+                )}
+                {infoSess.summary && (
+                  <div className="session-info-summary">{infoSess.summary}</div>
+                )}
+                {infoAgents.length > 0 && (
+                  <div className="session-info-kv-row">
+                    <span>Agent</span>
+                    <span>{infoAgents.map(a => a.clientName).join(", ")}</span>
+                  </div>
+                )}
+              </div>
+              <div className="agent-info-item-actions" style={{ justifyContent: "flex-end" }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedSessionId(infoSess.id);
+                    if (infoSess.groupId) setFocusedGroupId(infoSess.groupId);
+                    setActiveTab("environment");
+                    setSessionInfoPopover(null);
+                  }}
+                >
+                  {lang === "zh" ? "查看档案" : "Dossier"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSessionInfoPopover(null);
+                    openEditModal(infoSess);
+                  }}
+                >
+                  {lang === "zh" ? "编辑连接" : "Edit"}
+                </button>
+              </div>
+            </motion.div>
+          );
+        })()}
       </AnimatePresence>
 
       {/* Active AI Agents Info Popover */}
