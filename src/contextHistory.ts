@@ -14,6 +14,7 @@ export type HistoryAction = "create" | "baseline" | "update" | "rollback";
 export interface GroupContextSnapshot {
   name: string;
   environment: EnvironmentLevel;
+  color?: string;
   summary?: string;
   instructions?: string;
   notes?: string;
@@ -122,6 +123,7 @@ export function buildGroupSnapshot(group: EnvironmentGroup): GroupContextSnapsho
   return {
     name: group.name,
     environment: group.environment,
+    ...(group.color ? { color: group.color } : {}),
     ...(group.summary ? { summary: group.summary } : {}),
     ...(group.instructions ? { instructions: group.instructions } : {}),
     ...(group.notes ? { notes: group.notes } : {}),

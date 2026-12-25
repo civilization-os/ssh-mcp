@@ -75,6 +75,60 @@ export interface HttpServerStartResult {
 const API_AUTH_TOKEN = process.env.SSH_MCP_AUTH_TOKEN?.trim() || "";
 let mcpAccessEnabled = process.env.SSH_MCP_ENABLED === "1";
 
+interface AgentActivitySnapshot {
+  clientName: string;
+  tool: string;
+  sessionId?: string;
+  shellId?: string;
+  active: boolean;
+  updatedAt: number;
+}
+
+const agentActivityBySession = new Map<string, AgentActivitySnapshot>();
+const agentActivityByShell = new Map<string, AgentActivitySnapshot>();
+const AGENT_SESSION_TTL_MS = 45_000;
+const AGENT_SHELL_TTL_MS = 10_000;
+
+function normalizeAgentClientName(raw: unknown): string {
+  if (typeof raw !== "string") return "AI Agent";
+  const cleaned = raw.trim().slice(0, 48);
+  return cleaned || "AI Agent";
+}
+
+function recordAgentActivity(event: AgentActivitySnapshot): void {
+  if (event.sessionId) {
+    agentActivityBySession.set(event.sessionId, event);
+  }
+  if (event.shellId) {
+    agentActivityByShell.set(event.shellId, event);
+  }
+  globalEvents.emit("agent_activity", event);
+}
+
+function getLiveAgentActivity(): {
+  bySession: Record<string, AgentActivitySnapshot>;
+  byShell: Record<string, AgentActivitySnapshot>;
+} {
+  const now = Date.now();
+  const bySession: Record<string, AgentActivitySnapshot> = {};
+  const byShell: Record<string, AgentActivitySnapshot> = {};
+  for (const [id, entry] of agentActivityBySession.entries()) {
+    if (entry.active || now - entry.updatedAt <= AGENT_SESSION_TTL_MS) {
+      bySession[id] = entry;
+    } else {
+      agentActivityBySession.delete(id);
+    }
+  }
+  for (const [id, entry] of agentActivityByShell.entries()) {
+    if (entry.active || now - entry.updatedAt <= AGENT_SHELL_TTL_MS) {
+      byShell[id] = entry;
+    } else {
+      agentActivityByShell.delete(id);
+    }
+  }
+  return { bySession, byShell };
+}
+
 function isAuthorized(req: http.IncomingMessage): boolean {
   if (!API_AUTH_TOKEN) return true;
   const expected = Buffer.from(`Bearer ${API_AUTH_TOKEN}`, "utf-8");
@@ -162,7 +216,7 @@ function sanitizeUploadFilename(rawFilename: string | undefined): string {
   return base;
 }
 
-let SERVER_VERSION = "2.8.3";
+let SERVER_VERSION = "2.8.4";
 try {
   const pkgPath = path.join(__dirname, "..", "package.json");
   const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8"));
@@ -366,6 +420,7 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
       const onSftpChanged = (data: any) => sendEvent("sftp_changed", data);
       const onAuditChanged = (data: any) => sendEvent("audit_changed", data);
       const onSnippetsChanged = () => sendEvent("snippets_changed", {});
+      const onAgentActivity = (data: any) => sendEvent("agent_activity", data);
 
       globalEvents.on("sessions_changed", onSessionsChanged);
       globalEvents.on("groups_changed", onGroupsChanged);
@@ -373,6 +428,7 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
       globalEvents.on("sftp_changed", onSftpChanged);
       globalEvents.on("audit_changed", onAuditChanged);
       globalEvents.on("snippets_changed", onSnippetsChanged);
+      globalEvents.on("agent_activity", onAgentActivity);
 
       req.on("close", () => {
         globalEvents.off("sessions_changed", onSessionsChanged);
@@ -381,6 +437,7 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
         globalEvents.off("sftp_changed", onSftpChanged);
         globalEvents.off("audit_changed", onAuditChanged);
         globalEvents.off("snippets_changed", onSnippetsChanged);
+        globalEvents.off("agent_activity", onAgentActivity);
       });
       return;
     }
@@ -394,18 +451,26 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
       return;
     }
 
+    if (url.pathname === "/api/agent-activity" && req.method === "GET") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(getLiveAgentActivity()));
+      return;
+    }
+
     // ======== MCP Proxy Routes ========
     if (url.pathname === "/api/mcp/tool" && req.method === "POST") {
       const startedAt = Date.now();
       let toolName = "";
       let toolArgs: any = undefined;
+      let clientName = "AI Agent";
       let preResolvedShellId: string | undefined;
       let preResolvedSessionId: string | undefined;
       let preResolvedGroupId: string | undefined;
       try {
-        const body = await readJsonBody<{ name: string; args: any }>(req, 2 * 1024 * 1024);
+        const body = await readJsonBody<{ name: string; args: any; clientName?: string }>(req, 2 * 1024 * 1024);
         toolName = body.name;
         toolArgs = body.args;
+        clientName = normalizeAgentClientName(body.clientName);
         // Resolve shell -> session -> group BEFORE invoking the tool so close/disconnect
         // operations still retain accurate session/group attribution in the audit log.
         preResolvedShellId = typeof toolArgs?.shellId === "string" ? toolArgs.shellId : undefined;
@@ -416,6 +481,16 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
         }
         if (!preResolvedGroupId && preResolvedSessionId) {
           preResolvedGroupId = getSession(preResolvedSessionId)?.groupId;
+        }
+        if (preResolvedSessionId || preResolvedShellId) {
+          recordAgentActivity({
+            clientName,
+            tool: toolName,
+            sessionId: preResolvedSessionId,
+            shellId: preResolvedShellId,
+            active: true,
+            updatedAt: startedAt,
+          });
         }
         const { handleMcpToolCall } = await import("./handlers/mcp.js");
         const result = await handleMcpToolCall(toolName, toolArgs, currentPort);
@@ -443,6 +518,17 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
         if (!groupId && sessionId) {
           groupId = getSession(sessionId)?.groupId;
         }
+        const finishedAt = Date.now();
+        if (sessionId || shellId) {
+          recordAgentActivity({
+            clientName,
+            tool: toolName,
+            sessionId,
+            shellId,
+            active: false,
+            updatedAt: finishedAt,
+          });
+        }
         const isError = Boolean((result as any)?.isError);
         recordAuditEntry({
           tool: toolName,
@@ -451,12 +537,22 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
           shellId,
           groupId,
           status: isError ? "error" : "ok",
-          durationMs: Date.now() - startedAt,
+          durationMs: finishedAt - startedAt,
           errorMessage: isError ? firstText : undefined,
         });
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify(result));
       } catch (err: any) {
+        if (preResolvedSessionId || preResolvedShellId) {
+          recordAgentActivity({
+            clientName,
+            tool: toolName || "unknown",
+            sessionId: preResolvedSessionId,
+            shellId: preResolvedShellId,
+            active: false,
+            updatedAt: Date.now(),
+          });
+        }
         if (toolName) {
           recordAuditEntry({
             tool: toolName,

@@ -11,6 +11,7 @@ import { DARK_THEMES, LIGHT_THEMES, THEMES, applyThemeToDocument, getSavedTheme,
 import {
   ENV_LEVEL_META,
   ENV_LEVEL_ORDER,
+  getEnvColorStyle,
   type EnvironmentGroup,
   type EnvironmentLevel,
   type SshSession,
@@ -26,9 +27,18 @@ const AuditView = lazy(() => import("./AuditView").then(m => ({ default: m.Audit
 
 gsap.registerPlugin(useGSAP);
 import {
-  Activity, ChevronDown, ChevronLeft, ChevronRight, FileText, FolderPlus, GripVertical, History, Layers, NotebookText,
+  Activity, Bot, ChevronDown, ChevronLeft, ChevronRight, FileText, FolderPlus, GripVertical, History, Layers, NotebookText,
   Pencil, Plus, Server, Search, ShieldCheck, Sparkles, TerminalSquare, Trash2, Key, Lock, X, Globe, Palette
 } from "lucide-react";
+
+interface AgentActivityInfo {
+  clientName: string;
+  tool: string;
+  sessionId?: string;
+  shellId?: string;
+  active: boolean;
+  updatedAt: number;
+}
 
 interface ShellSession {
   id: string;
@@ -192,6 +202,7 @@ function SessionItem({
   isSelected, 
   isDragging,
   isJustLanded,
+  agentActivity,
   onSelect, 
   onEdit, 
   onDelete, 
@@ -204,6 +215,7 @@ function SessionItem({
   isSelected: boolean; 
   isDragging?: boolean;
   isJustLanded?: boolean;
+  agentActivity?: AgentActivityInfo | null;
   onSelect: () => void; 
   onEdit: () => void; 
   onDelete: () => void;
@@ -283,6 +295,15 @@ function SessionItem({
               )}
             </span>
             <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: "5px" }}>
+              {agentActivity && (
+                <span
+                  className={`session-agent-badge${agentActivity.active ? " is-active" : ""}`}
+                  title={`${agentActivity.clientName} · ${agentActivity.tool}`}
+                >
+                  <Bot size={10} />
+                  <span>{agentActivity.clientName}</span>
+                </span>
+              )}
               {(sess.hasNotes || sess.summary) && (
                 <span
                   className="session-note-indicator"
@@ -326,6 +347,9 @@ export default function App() {
   const [sessions, setSessions] = useState<SshSession[]>([]);
   const [groups, setGroups] = useState<EnvironmentGroup[]>([]);
   const [snippets, setSnippets] = useState<QuickSnippet[]>([]);
+  const [agentActivityBySession, setAgentActivityBySession] = useState<Record<string, AgentActivityInfo>>({});
+  const [agentActivityByShell, setAgentActivityByShell] = useState<Record<string, AgentActivityInfo>>({});
+  const [activityNow, setActivityNow] = useState<number>(() => Date.now());
   const [pendingSnippetRun, setPendingSnippetRun] = useState<{ nonce: number; snippet: QuickSnippet; insertOnly?: boolean } | null>(null);
   const snippetsMigratedRef = useRef(false);
   const snippetRunSeqRef = useRef(0);
@@ -714,14 +738,16 @@ export default function App() {
     const fetchData = async () => {
       try {
         const start = performance.now();
-        const [sRes, gRes, snRes] = await Promise.all([
+        const [sRes, gRes, snRes, actRes] = await Promise.all([
           fetch(`${API_BASE}/api/sessions`),
           fetch(`${API_BASE}/api/groups`).catch(() => null),
           fetch(`${API_BASE}/api/snippets`).catch(() => null),
+          fetch(`${API_BASE}/api/agent-activity`).catch(() => null),
         ]);
         const sData = await sRes.json();
         const gData = gRes?.ok ? await gRes.json() : [];
         const snData = snRes?.ok ? await snRes.json() : null;
+        const actData = actRes?.ok ? await actRes.json() : null;
         if (!active) return;
         const latency = Math.round(performance.now() - start);
         setPingMs(latency);
@@ -732,6 +758,15 @@ export default function App() {
         }
         if (Array.isArray(snData)) {
           setSnippets(snData);
+        }
+        if (actData && typeof actData === "object") {
+          setActivityNow(Date.now());
+          if (actData.bySession && typeof actData.bySession === "object") {
+            setAgentActivityBySession(actData.bySession);
+          }
+          if (actData.byShell && typeof actData.byShell === "object") {
+            setAgentActivityByShell(actData.byShell);
+          }
         }
 
         const vRes = await fetch(`${API_BASE}/api/version`).catch(() => null);
@@ -784,6 +819,21 @@ export default function App() {
       });
       sse.addEventListener("audit_changed", () => {
         if (active) setAuditRefreshKey(k => k + 1);
+      });
+      sse.addEventListener("agent_activity", (ev) => {
+        if (!active) return;
+        try {
+          const payload = JSON.parse((ev as MessageEvent).data) as AgentActivityInfo;
+          setActivityNow(Date.now());
+          if (payload.sessionId) {
+            setAgentActivityBySession(prev => ({ ...prev, [payload.sessionId!]: payload }));
+          }
+          if (payload.shellId) {
+            setAgentActivityByShell(prev => ({ ...prev, [payload.shellId!]: payload }));
+          }
+        } catch {
+          // ignore malformed activity payload
+        }
       });
     } catch (err) {
       console.error("Failed to subscribe to server events:", err);
@@ -908,6 +958,31 @@ export default function App() {
     activeShellId && currentSessionShells.some(s => s.id === activeShellId)
       ? activeShellId
       : (currentSessionShells[0]?.id ?? "");
+
+  useEffect(() => {
+    const hasEntries =
+      Object.keys(agentActivityBySession).length > 0 ||
+      Object.keys(agentActivityByShell).length > 0;
+    if (!hasEntries) return;
+    const timer = window.setInterval(() => setActivityNow(Date.now()), 2000);
+    return () => window.clearInterval(timer);
+  }, [agentActivityBySession, agentActivityByShell]);
+
+  const getSessionAgentActivity = (sessionId: string): AgentActivityInfo | null => {
+    const entry = agentActivityBySession[sessionId];
+    if (!entry) return null;
+    if (entry.active || activityNow - entry.updatedAt <= 45_000) return entry;
+    return null;
+  };
+
+  const getShellAgentActivity = (shellId: string): AgentActivityInfo | null => {
+    const entry = agentActivityByShell[shellId];
+    if (!entry) return null;
+    const isPtyTool = entry.tool === "ssh_shell_write" || entry.tool === "ssh_shell_read" || entry.tool === "ssh_shell";
+    if (!isPtyTool) return null;
+    if (entry.active || activityNow - entry.updatedAt <= 3_500) return entry;
+    return null;
+  };
 
   // Global keyboard shortcuts: Ctrl+K / Cmd+K for Command Palette, Escape for modals
   useEffect(() => {
@@ -1329,6 +1404,7 @@ export default function App() {
                 isSelected={selectedSessionId === sess.id}
                 isDragging={draggingSessionId === sess.id}
                 isJustLanded={justLandedSessionId === sess.id}
+                agentActivity={getSessionAgentActivity(sess.id)}
                 lang={lang}
                 pingMs={pingMs}
                 onSelect={() => {
@@ -1377,7 +1453,8 @@ export default function App() {
                         layout: { type: "spring", stiffness: 420, damping: 32 },
                         scale: { type: "spring", stiffness: 520, damping: 22 },
                       }}
-                      className={`env-rack-group is-env-${group.environment} ${isFocused ? "is-focused" : ""} ${isDropTarget ? "is-drop-target" : ""}`}
+                      className={`env-rack-group is-env-${group.environment} ${isFocused ? "is-focused" : ""} ${isDropTarget ? "is-drop-target" : ""}${getEnvColorStyle(group.environment, group.color) ? " has-custom-color" : ""}`}
+                      style={getEnvColorStyle(group.environment, group.color)}
                       onDragOver={(e) => {
                         if (!canDropHere) return;
                         e.preventDefault();
@@ -1412,7 +1489,10 @@ export default function App() {
                         <span className="env-rack-chevron">
                           {isGroupCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
                         </span>
-                        <span className={`env-tier-pill is-${group.environment}`}>
+                        <span
+                          className={`env-tier-pill is-${group.environment}${getEnvColorStyle(group.environment, group.color) ? " has-custom-color" : ""}`}
+                          style={getEnvColorStyle(group.environment, group.color)}
+                        >
                           <i />
                           {tierMeta.short}
                         </span>
@@ -1779,6 +1859,7 @@ export default function App() {
                           onRefreshSnippets={fetchSnippets}
                           pendingSnippetRun={pendingSnippetRun}
                           onClearPendingSnippetRun={() => setPendingSnippetRun(null)}
+                          agentActivity={getShellAgentActivity(effectiveActiveShellId)}
                           isTerminalTabActive={activeTab === "terminal"}
                           onSelectShell={setActiveShellId}
                           onCloseShell={handleCloseShell}

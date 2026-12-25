@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Bot,
   Check,
+  ChevronDown,
   Copy,
   FolderPlus,
   Layers,
@@ -20,8 +21,11 @@ import {
 } from "lucide-react";
 import type { Language } from "./i18n";
 import {
+  CUSTOM_ENV_COLORS,
+  DEFAULT_CUSTOM_ENV_COLOR,
   ENV_LEVEL_META,
   ENV_LEVEL_ORDER,
+  getEnvColorStyle,
   ROLE_PRESETS,
   type EnvironmentGroup,
   type EnvironmentLevel,
@@ -108,7 +112,9 @@ function GroupDossierEditor({
 }) {
   const [groupName, setGroupName] = useState(activeGroup.name);
   const [groupEnv, setGroupEnv] = useState<EnvironmentLevel>(activeGroup.environment);
+  const [groupColor, setGroupColor] = useState<string>(activeGroup.color || DEFAULT_CUSTOM_ENV_COLOR);
   const [groupSummary, setGroupSummary] = useState(activeGroup.summary || "");
+  const effectiveColorStyle = getEnvColorStyle(groupEnv, groupColor);
   const [groupInstructions, setGroupInstructions] = useState(activeGroup.instructions || "");
   const [groupNotes, setGroupNotes] = useState(activeGroup.notes || "");
   const [groupTags, setGroupTags] = useState<string[]>(activeGroup.tags ? [...activeGroup.tags] : []);
@@ -120,6 +126,7 @@ function GroupDossierEditor({
   const [groupError, setGroupError] = useState("");
   const [confirmDeleteGroup, setConfirmDeleteGroup] = useState(false);
   const [addingMemberId, setAddingMemberId] = useState("");
+  const [groupSubTab, setGroupSubTab] = useState<"basics" | "notes" | "ops">("basics");
   const [newSnipLabel, setNewSnipLabel] = useState("");
   const [newSnipCmd, setNewSnipCmd] = useState("");
   const [newSnipDesc, setNewSnipDesc] = useState("");
@@ -185,6 +192,7 @@ function GroupDossierEditor({
         body: JSON.stringify({
           name: groupName.trim(),
           environment: groupEnv,
+          color: groupEnv === "custom" ? groupColor : (activeGroup.color ?? null),
           summary: groupSummary.trim() || null,
           instructions: groupInstructions.trim() || null,
           notes: groupNotes.length > 0 ? groupNotes : null,
@@ -257,7 +265,10 @@ function GroupDossierEditor({
     <>
       <div className="env-panel-head">
         <div className="env-panel-head-left">
-          <span className={`env-tier-pill is-${groupEnv}`}>
+          <span
+            className={`env-tier-pill is-${groupEnv}${effectiveColorStyle ? " has-custom-color" : ""}`}
+            style={effectiveColorStyle}
+          >
             <i />
             {ENV_LEVEL_META[groupEnv].short}
           </span>
@@ -312,31 +323,112 @@ function GroupDossierEditor({
         </div>
       )}
 
-      <div className="env-field-block">
-        <label className="env-field-label">
+      <div className="env-subtabs" role="tablist" aria-label={lang === "zh" ? "环境档案分区" : "Group dossier sections"}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={groupSubTab === "basics"}
+          className={`env-subtab${groupSubTab === "basics" ? " is-active" : ""}`}
+          onClick={() => setGroupSubTab("basics")}
+        >
+          <span>{lang === "zh" ? "基础与守则" : "Basics & Rules"}</span>
+          <span className="env-subtab-count">{activeGroup.memberCount}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={groupSubTab === "notes"}
+          className={`env-subtab${groupSubTab === "notes" ? " is-active" : ""}`}
+          onClick={() => setGroupSubTab("notes")}
+        >
+          <span>{lang === "zh" ? "笔记与变量" : "Notes & Vars"}</span>
+          <span className="env-subtab-count">{groupKvRows.length}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={groupSubTab === "ops"}
+          className={`env-subtab${groupSubTab === "ops" ? " is-active" : ""}`}
+          onClick={() => setGroupSubTab("ops")}
+        >
+          <span>{lang === "zh" ? "命令与历史" : "Snippets & History"}</span>
+          <span className="env-subtab-count">{groupSnippets.length}</span>
+        </button>
+      </div>
+
+      <div className="env-panel-scroll-body">
+      <div className="env-field-block" style={{ display: groupSubTab === "basics" ? undefined : "none" }}>
+        <label className="env-field-label" title={lang === "zh" ? "标识风险等级，侧栏与 AI 列表可见" : "Risk tier shown in sidebar & AI"}>
           {lang === "zh" ? "环境等级" : "Environment Tier"}
         </label>
         <div className="env-tier-selector">
-          {ENV_LEVEL_ORDER.map((lvl) => (
-            <button
-              key={lvl}
-              type="button"
-              className={`env-tier-choice is-${lvl} ${groupEnv === lvl ? "is-active" : ""}`}
-              onClick={() => {
-                setGroupEnv(lvl);
-                setGroupDirty(true);
-              }}
-            >
-              <i />
-              <span>{lang === "zh" ? ENV_LEVEL_META[lvl].labelZh : ENV_LEVEL_META[lvl].labelEn}</span>
-            </button>
-          ))}
+          {ENV_LEVEL_ORDER.map((lvl) => {
+            const isCustomBtn = lvl === "custom";
+            const btnStyle = isCustomBtn && groupEnv === "custom" ? effectiveColorStyle : undefined;
+            return (
+              <button
+                key={lvl}
+                type="button"
+                className={`env-tier-choice is-${lvl} ${groupEnv === lvl ? "is-active" : ""}${btnStyle ? " has-custom-color" : ""}`}
+                style={btnStyle}
+                onClick={() => {
+                  setGroupEnv(lvl);
+                  setGroupDirty(true);
+                }}
+              >
+                <i />
+                <span>{lang === "zh" ? ENV_LEVEL_META[lvl].labelZh : ENV_LEVEL_META[lvl].labelEn}</span>
+              </button>
+            );
+          })}
         </div>
+        {groupEnv === "custom" && (
+          <div className="env-custom-color-row">
+            <span className="env-custom-color-label">
+              {lang === "zh" ? "颜色" : "Color"}
+            </span>
+            <div className="env-custom-color-swatches">
+              {CUSTOM_ENV_COLORS.map((hex) => {
+                const active = groupColor.toLowerCase() === hex.toLowerCase();
+                return (
+                  <button
+                    key={hex}
+                    type="button"
+                    className={`env-color-swatch${active ? " is-active" : ""}`}
+                    style={{ backgroundColor: hex, ["--swatch-ring" as string]: hex }}
+                    title={hex}
+                    aria-label={hex}
+                    aria-pressed={active}
+                    onClick={() => {
+                      setGroupColor(hex);
+                      setGroupDirty(true);
+                    }}
+                  />
+                );
+              })}
+              <label
+                className="env-color-picker-btn"
+                title={lang === "zh" ? "自定义取色器" : "Custom color picker"}
+              >
+                <input
+                  type="color"
+                  value={groupColor}
+                  onChange={(e) => {
+                    setGroupColor(e.target.value.toLowerCase());
+                    setGroupDirty(true);
+                  }}
+                />
+                <span className="env-color-picker-dot" style={{ backgroundColor: groupColor }} />
+                <code>{groupColor.toUpperCase()}</code>
+              </label>
+            </div>
+          </div>
+        )}
       </div>
 
-      <div className="env-field-block">
-        <label className="env-field-label">
-          {lang === "zh" ? "一句话摘要（会随会话列表透传给 AI）" : "Summary (surfaced in session lists for AI)"}
+      <div className="env-field-block" style={{ display: groupSubTab === "basics" ? undefined : "none" }}>
+        <label className="env-field-label" title={lang === "zh" ? "随会话列表（ssh_sessions）透传给 AI" : "Included in ssh_sessions"}>
+          {lang === "zh" ? "摘要" : "Summary"}
         </label>
         <input
           type="text"
@@ -350,11 +442,14 @@ function GroupDossierEditor({
         />
       </div>
 
-      <div className={`env-instructions-box is-${groupEnv}`}>
-        <div className="env-instructions-head">
+      <div
+        className={`env-instructions-box is-${groupEnv}${effectiveColorStyle ? " has-custom-color" : ""}`}
+        style={{ display: groupSubTab === "basics" ? undefined : "none", ...effectiveColorStyle }}
+      >
+        <div className="env-instructions-head" title={lang === "zh" ? "AI 连接该组任意节点时自动提醒" : "Auto-shown on ssh_connect"}>
           <AlertTriangle size={13} />
           <span>
-            {lang === "zh" ? "环境操作说明与注意事项（连接该组节点时自动提醒 AI）" : "Operational Guidelines & Guardrails (shown to AI on connect)"}
+            {lang === "zh" ? "操作守则" : "Guidelines"}
           </span>
         </div>
         <textarea
@@ -371,12 +466,12 @@ function GroupDossierEditor({
         />
       </div>
 
-      <div className="env-field-block">
-        <label className="env-field-label">
-          {lang === "zh" ? "共享架构拓扑与运维笔记 (Markdown)" : "Shared Architecture & Runbook Notes (Markdown)"}
+      <div className="env-field-block" style={{ display: groupSubTab === "notes" ? undefined : "none" }}>
+        <label className="env-field-label" title={lang === "zh" ? "AI 通过 ssh_group_get 按需读取" : "Read on demand via ssh_group_get"}>
+          {lang === "zh" ? "共享笔记 (Markdown)" : "Shared Notes (Markdown)"}
         </label>
         <textarea
-          rows={6}
+          rows={7}
           className="shadcn-input env-textarea env-mono-textarea"
           placeholder={lang === "zh"
             ? "记录这套环境的拓扑关系、内网网段、发布流程、日志位置、历史排障经验...\n（不要在此存放明文密码或私钥，SSH 凭据仍由加密存储托管）"
@@ -389,10 +484,10 @@ function GroupDossierEditor({
         />
       </div>
 
-      <div className="env-field-block">
+      <div className="env-field-block" style={{ display: groupSubTab === "notes" ? undefined : "none" }}>
         <div className="env-field-label-row">
-          <label className="env-field-label">
-            {lang === "zh" ? "环境共享变量 / 关键属性" : "Shared Environment Variables & Facts"}
+          <label className="env-field-label" title={lang === "zh" ? "组内节点默认继承，同名可在右侧覆盖" : "Inherited by members; overridable per node"}>
+            {lang === "zh" ? "共享变量" : "Shared Variables"}
           </label>
           <button
             type="button"
@@ -470,9 +565,9 @@ function GroupDossierEditor({
         )}
       </div>
 
-      <div className="env-field-block">
+      <div className="env-field-block" style={{ display: groupSubTab === "basics" ? undefined : "none" }}>
         <label className="env-field-label">
-          {lang === "zh" ? "环境标签" : "Environment Tags"}
+          {lang === "zh" ? "标签" : "Tags"}
         </label>
         <div className="env-tags-wrap">
           {groupTags.map((tag) => (
@@ -507,7 +602,7 @@ function GroupDossierEditor({
         </div>
       </div>
 
-      <div className="env-field-block">
+      <div className="env-field-block" style={{ display: groupSubTab === "basics" ? undefined : "none" }}>
         <div className="env-field-label-row">
           <label className="env-field-label">
             {lang === "zh"
@@ -599,17 +694,18 @@ function GroupDossierEditor({
         )}
       </div>
 
-      <div className="env-field-block">
+      <div className="env-field-block" style={{ display: groupSubTab === "ops" ? undefined : "none" }}>
         <div className="env-field-label-row">
-          <label className="env-field-label" style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+          <label
+            className="env-field-label"
+            style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}
+            title={lang === "zh" ? "与终端快捷栏及 AI 实时同步" : "Synced live with terminal & AI"}
+          >
             <TerminalSquare size={12} />
             {lang === "zh"
-              ? `环境专属快捷命令 (${groupSnippets.length})`
-              : `Group Quick Snippets (${groupSnippets.length})`}
+              ? `快捷命令 (${groupSnippets.length})`
+              : `Quick Snippets (${groupSnippets.length})`}
           </label>
-          <span className="env-field-hint">
-            {lang === "zh" ? "终端快捷栏与 AI 实时共享" : "Synced live with terminal & AI"}
-          </span>
         </div>
 
         {groupSnippets.length > 0 && (
@@ -691,13 +787,16 @@ function GroupDossierEditor({
         </form>
       </div>
 
-      <ContextHistoryPanel
-        targetType="group"
-        targetId={activeGroup.id}
-        refreshSignal={activeGroup.updatedAt}
-        lang={lang}
-        onRolledBack={onDataMutated}
-      />
+      <div style={{ display: groupSubTab === "ops" ? undefined : "none" }}>
+        <ContextHistoryPanel
+          targetType="group"
+          targetId={activeGroup.id}
+          refreshSignal={activeGroup.updatedAt}
+          lang={lang}
+          onRolledBack={onDataMutated}
+        />
+      </div>
+      </div>
 
       <div className="env-panel-footer">
         <span className="env-id-readout">GROUP ID: <code>{activeGroup.id}</code></span>
@@ -767,6 +866,26 @@ function NodeDossierEditor({
   const [nodeSaving, setNodeSaving] = useState(false);
   const [nodeSavedTick, setNodeSavedTick] = useState(false);
   const [nodeError, setNodeError] = useState("");
+  const [groupMenuOpen, setGroupMenuOpen] = useState(false);
+  const groupMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!groupMenuOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (groupMenuRef.current && !groupMenuRef.current.contains(e.target as Node)) {
+        setGroupMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setGroupMenuOpen(false);
+    };
+    window.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [groupMenuOpen]);
 
   const handleSaveNode = async () => {
     if (nodeSaving) return;
@@ -890,30 +1009,103 @@ function NodeDossierEditor({
         </div>
       )}
 
+      <div className="env-panel-scroll-body">
       <div className="env-field-block">
-        <label className="env-field-label">
-          {lang === "zh" ? "所属环境组" : "Assigned Environment Group"}
+        <label className="env-field-label" title={lang === "zh" ? "决定继承哪组规则、变量与快捷命令" : "Determines inherited rules, vars & snippets"}>
+          {lang === "zh" ? "所属环境组" : "Environment Group"}
         </label>
-        <select
-          className="shadcn-input env-input"
-          value={nodeGroupId}
-          onChange={(e) => {
-            setNodeGroupId(e.target.value);
-            setNodeDirty(true);
-          }}
-        >
-          <option value="">{lang === "zh" ? "未分组 (Ungrouped)" : "Ungrouped"}</option>
-          {groups.map((g) => (
-            <option key={g.id} value={g.id}>
-              [{ENV_LEVEL_META[g.environment].short}] {g.name}
-            </option>
-          ))}
-        </select>
+        <div className="env-custom-select" ref={groupMenuRef}>
+          {(() => {
+            const selectedGrp = nodeGroupId ? groups.find((g) => g.id === nodeGroupId) ?? null : null;
+            return (
+              <>
+                <button
+                  type="button"
+                  className={`env-custom-select-trigger${groupMenuOpen ? " is-open" : ""}`}
+                  aria-haspopup="listbox"
+                  aria-expanded={groupMenuOpen}
+                  onClick={() => setGroupMenuOpen((prev) => !prev)}
+                >
+                  <span className="env-custom-select-value">
+                    {selectedGrp ? (
+                      <>
+                        <span
+                          className={`env-tier-pill is-${selectedGrp.environment}${getEnvColorStyle(selectedGrp.environment, selectedGrp.color) ? " has-custom-color" : ""}`}
+                          style={getEnvColorStyle(selectedGrp.environment, selectedGrp.color)}
+                        >
+                          <i />
+                          {ENV_LEVEL_META[selectedGrp.environment].short}
+                        </span>
+                        <span>{selectedGrp.name}</span>
+                      </>
+                    ) : (
+                      <span className="env-custom-select-muted">
+                        {lang === "zh" ? "未分组" : "Ungrouped"}
+                      </span>
+                    )}
+                  </span>
+                  <ChevronDown size={14} className="env-custom-select-caret" />
+                </button>
+                {groupMenuOpen && (
+                  <div className="env-custom-select-menu" role="listbox">
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={!nodeGroupId}
+                      className={`env-custom-select-option${!nodeGroupId ? " is-selected" : ""}`}
+                      onClick={() => {
+                        setNodeGroupId("");
+                        setNodeDirty(true);
+                        setGroupMenuOpen(false);
+                      }}
+                    >
+                      <span className="env-custom-select-value">
+                        <span className="env-custom-select-muted">
+                          {lang === "zh" ? "未分组" : "Ungrouped"}
+                        </span>
+                      </span>
+                      {!nodeGroupId && <Check size={13} className="env-custom-select-check" />}
+                    </button>
+                    {groups.map((g) => {
+                      const active = nodeGroupId === g.id;
+                      return (
+                        <button
+                          key={g.id}
+                          type="button"
+                          role="option"
+                          aria-selected={active}
+                          className={`env-custom-select-option${active ? " is-selected" : ""}`}
+                          onClick={() => {
+                            setNodeGroupId(g.id);
+                            setNodeDirty(true);
+                            setGroupMenuOpen(false);
+                          }}
+                        >
+                          <span className="env-custom-select-value">
+                            <span
+                              className={`env-tier-pill is-${g.environment}${getEnvColorStyle(g.environment, g.color) ? " has-custom-color" : ""}`}
+                              style={getEnvColorStyle(g.environment, g.color)}
+                            >
+                              <i />
+                              {ENV_LEVEL_META[g.environment].short}
+                            </span>
+                            <span>{g.name}</span>
+                          </span>
+                          {active && <Check size={13} className="env-custom-select-check" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            );
+          })()}
+        </div>
       </div>
 
       <div className="env-field-block">
-        <label className="env-field-label">
-          {lang === "zh" ? "节点角色 (Role)" : "Node Role"}
+        <label className="env-field-label" title={lang === "zh" ? "帮助 AI 识别该主机职责" : "Helps AI identify host role"}>
+          {lang === "zh" ? "角色" : "Role"}
         </label>
         <input
           type="text"
@@ -943,8 +1135,8 @@ function NodeDossierEditor({
       </div>
 
       <div className="env-field-block">
-        <label className="env-field-label">
-          {lang === "zh" ? "单机摘要" : "Node Summary"}
+        <label className="env-field-label" title={lang === "zh" ? "随会话列表展示给 AI" : "Shown in ssh_sessions"}>
+          {lang === "zh" ? "摘要" : "Summary"}
         </label>
         <input
           type="text"
@@ -959,8 +1151,8 @@ function NodeDossierEditor({
       </div>
 
       <div className="env-field-block">
-        <label className="env-field-label">
-          {lang === "zh" ? "单机差异笔记" : "Node-Specific Notes"}
+        <label className="env-field-label" title={lang === "zh" ? "仅当前主机生效" : "This host only"}>
+          {lang === "zh" ? "节点笔记" : "Notes"}
         </label>
         <textarea
           rows={4}
@@ -1119,6 +1311,7 @@ function NodeDossierEditor({
         lang={lang}
         onRolledBack={onDataMutated}
       />
+      </div>
 
       <div className="env-panel-footer">
         <span className="env-id-readout">
@@ -1147,6 +1340,8 @@ export function EnvironmentView({
 }: EnvironmentViewProps) {
   const [copiedKey, setCopiedKey] = useState("");
   const [assignError, setAssignError] = useState("");
+  const [mainTab, setMainTab] = useState<"groups" | "nodes">("groups");
+  const [nodeFilter, setNodeFilter] = useState("");
 
   const activeGroup: EnvironmentGroup | null = useMemo(() => {
     const targetId = focusedGroupId || session?.groupId;
@@ -1154,8 +1349,24 @@ export function EnvironmentView({
       const found = groups.find((g) => g.id === targetId);
       if (found) return found;
     }
-    return null;
+    return groups[0] ?? null;
   }, [focusedGroupId, session?.groupId, groups]);
+
+  const filteredNodes = useMemo(() => {
+    const q = nodeFilter.trim().toLowerCase();
+    if (!q) return sessions;
+    return sessions.filter(
+      (s) =>
+        s.label.toLowerCase().includes(q) ||
+        s.host.toLowerCase().includes(q) ||
+        (s.role?.toLowerCase().includes(q) ?? false)
+    );
+  }, [nodeFilter, sessions]);
+
+  const activeNodeGroup = useMemo(() => {
+    if (!session?.groupId) return null;
+    return groups.find((g) => g.id === session.groupId) ?? null;
+  }, [groups, session?.groupId]);
 
   const activeGroupSnippets = useMemo(
     () =>
@@ -1200,37 +1411,81 @@ export function EnvironmentView({
 
   return (
     <div className="env-workspace">
-      <div className="env-workspace-header">
-        <div className="env-workspace-heading">
-          <span className="env-workspace-icon">
-            <Layers size={16} />
+      <div className="env-compact-topbar">
+        <div className="env-compact-title">
+          <span className="env-workspace-icon is-compact">
+            <Layers size={14} />
           </span>
-          <div>
-            <h2>{lang === "zh" ? "环境与节点协同档案" : "Environment & Node Dossier"}</h2>
-            <p>
-              {lang === "zh"
-                ? "服务器属于环境的一部分。此处维护的环境拓扑、注意事项与变量与 AI Agent 实时共享且权限对等。"
-                : "Servers belong to environments. Shared topology, guidelines, and facts here stay in live sync with AI agents with equal read/write access."}
-            </p>
-          </div>
+          <h2>{lang === "zh" ? "环境档案" : "Environments"}</h2>
         </div>
-        <div className="env-workspace-header-actions">
-          <span
-            className="env-parity-pill"
-            title={lang === "zh" ? "MCP 开启时，AI 可同步读写所有环境组与节点档案" : "When MCP is enabled, AI agents can read and update groups & node dossiers"}
-          >
-            <Sparkles size={12} />
-            {lang === "zh" ? "人机对等共享上下文" : "Human-AI Shared Context"}
-          </span>
+
+        <div className="env-main-tabs" role="tablist" aria-label={lang === "zh" ? "档案视图" : "Dossier view"}>
           <button
             type="button"
-            className="shadcn-btn shadcn-btn-outline env-header-btn"
-            onClick={() => onOpenCreateGroup(session?.id)}
+            role="tab"
+            aria-selected={mainTab === "groups"}
+            className={`env-main-tab${mainTab === "groups" ? " is-active" : ""}`}
+            onClick={() => setMainTab("groups")}
           >
-            <FolderPlus size={13} />
-            {lang === "zh" ? "新建环境组" : "New Group"}
+            <Layers size={13} />
+            <span>{lang === "zh" ? "环境" : "Groups"}</span>
+            <span className="env-subtab-count">{groups.length}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mainTab === "nodes"}
+            className={`env-main-tab${mainTab === "nodes" ? " is-active" : ""}`}
+            onClick={() => setMainTab("nodes")}
+          >
+            <Server size={13} />
+            <span>{lang === "zh" ? "节点" : "Nodes"}</span>
+            <span className="env-subtab-count">{sessions.length}</span>
           </button>
         </div>
+
+        {mainTab === "groups" && groups.length > 0 && (
+          <div className="env-group-switcher" role="tablist" aria-label={lang === "zh" ? "切换环境组" : "Switch environment group"}>
+            {groups.map((g) => {
+              const isActive = activeGroup?.id === g.id;
+              const tierMeta = ENV_LEVEL_META[g.environment] || ENV_LEVEL_META.custom;
+              const gColorStyle = getEnvColorStyle(g.environment, g.color);
+              return (
+                <button
+                  key={g.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  className={`env-group-switch-pill is-env-${g.environment}${isActive ? " is-active" : ""}${gColorStyle ? " has-custom-color" : ""}`}
+                  style={gColorStyle}
+                  onClick={() => handlePickGroup(g.id)}
+                >
+                  <span
+                    className={`env-tier-pill is-${g.environment}${gColorStyle ? " has-custom-color" : ""}`}
+                    style={gColorStyle}
+                  >
+                    <i />
+                    {tierMeta.short}
+                  </span>
+                  <span className="env-group-switch-name">{g.name}</span>
+                  <span className="env-group-switch-count">
+                    {g.onlineCount}/{g.memberCount}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <button
+          type="button"
+          className="shadcn-btn shadcn-btn-outline env-header-btn"
+          style={{ marginLeft: "auto" }}
+          onClick={() => onOpenCreateGroup(session?.id)}
+        >
+          <FolderPlus size={13} />
+          {lang === "zh" ? "新建环境组" : "New Group"}
+        </button>
       </div>
 
       {assignError && (
@@ -1240,36 +1495,11 @@ export function EnvironmentView({
         </div>
       )}
 
-      {groups.length > 0 && (
-        <div className="env-group-switcher" role="tablist" aria-label={lang === "zh" ? "切换环境组" : "Switch environment group"}>
-          {groups.map((g) => {
-            const isActive = activeGroup?.id === g.id;
-            const tierMeta = ENV_LEVEL_META[g.environment] || ENV_LEVEL_META.custom;
-            return (
-              <button
-                key={g.id}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                className={`env-group-switch-pill is-env-${g.environment}${isActive ? " is-active" : ""}`}
-                onClick={() => handlePickGroup(g.id)}
-              >
-                <span className={`env-tier-pill is-${g.environment}`}>
-                  <i />
-                  {tierMeta.short}
-                </span>
-                <span className="env-group-switch-name">{g.name}</span>
-                <span className="env-group-switch-count">
-                  {g.onlineCount}/{g.memberCount}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      <div className="env-dossier-grid">
-        <section className={`env-panel-card ${activeGroup ? `is-env-${activeGroup.environment}` : ""}`}>
+      {mainTab === "groups" ? (
+        <section
+          className={`env-panel-card env-single-panel ${activeGroup ? `is-env-${activeGroup.environment}` : ""}${activeGroup && getEnvColorStyle(activeGroup.environment, activeGroup.color) ? " has-custom-color" : ""}`}
+          style={activeGroup ? getEnvColorStyle(activeGroup.environment, activeGroup.color) : undefined}
+        >
           {activeGroup ? (
             <GroupDossierEditor
               key={groupSyncKey}
@@ -1281,7 +1511,10 @@ export function EnvironmentView({
               lang={lang}
               copiedKey={copiedKey}
               onCopyValue={copyValue}
-              onSelectSession={onSelectSession}
+              onSelectSession={(sid) => {
+                onSelectSession(sid);
+                setMainTab("nodes");
+              }}
               onAssignNodeToGroup={handleAssignNodeToGroup}
               onDataMutated={() => {
                 onDataMutated();
@@ -1294,41 +1527,13 @@ export function EnvironmentView({
                 <Layers size={22} />
               </div>
               <h3>
-                {lang === "zh" ? "当前节点尚未加入环境组" : "This server is not in an environment group yet"}
+                {lang === "zh" ? "暂无环境组" : "No environment groups yet"}
               </h3>
               <p>
                 {lang === "zh"
-                  ? "把属于同一套业务或集群的服务器归入一个环境组，即可共享架构笔记、环境等级、注意事项与同组拓扑关系，让你和 AI 都能一眼掌握全局。"
-                  : "Group related servers into an environment to share architecture notes, tier badges, operational guidelines, and sibling topology with both humans and AI agents."}
+                  ? "把属于同一套业务或集群的服务器归入一个环境组，共享等级、守则、变量与快捷命令。"
+                  : "Group related servers into an environment to share tiers, guidelines, variables, and snippets."}
               </p>
-
-              {groups.length > 0 && session && (
-                <div className="env-quick-assign-list">
-                  <span className="env-field-label">
-                    {lang === "zh" ? "一键加入已有环境组：" : "Assign to an existing group:"}
-                  </span>
-                  <div className="env-quick-assign-grid">
-                    {groups.map((g) => (
-                      <button
-                        key={g.id}
-                        type="button"
-                        className="env-quick-assign-card"
-                        onClick={() => void handleAssignNodeToGroup(session.id, g.id)}
-                      >
-                        <span className={`env-tier-pill is-${g.environment}`}>
-                          <i />
-                          {ENV_LEVEL_META[g.environment].short}
-                        </span>
-                        <strong>{g.name}</strong>
-                        <small>
-                          {g.memberCount} {lang === "zh" ? "台节点" : "nodes"}
-                        </small>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
               <button
                 type="button"
                 className="shadcn-btn shadcn-btn-primary"
@@ -1336,25 +1541,94 @@ export function EnvironmentView({
                 onClick={() => onOpenCreateGroup(session?.id)}
               >
                 <FolderPlus size={14} />
-                {lang === "zh" ? "新建环境组并关联" : "Create Environment Group"}
+                {lang === "zh" ? "新建环境组" : "Create Environment Group"}
               </button>
             </div>
           )}
         </section>
+      ) : (
+        <div className="env-nodes-split">
+          <aside className="env-nodes-list-pane" aria-label={lang === "zh" ? "节点列表" : "Node list"}>
+            <div className="env-nodes-search">
+              <input
+                type="text"
+                className="shadcn-input env-input"
+                placeholder={lang === "zh" ? "筛选节点..." : "Filter nodes..."}
+                value={nodeFilter}
+                onChange={(e) => setNodeFilter(e.target.value)}
+              />
+            </div>
+            <div className="env-nodes-list">
+              {filteredNodes.length === 0 ? (
+                <div className="env-kv-empty" style={{ margin: "6px" }}>
+                  {lang === "zh" ? "无匹配节点" : "No matching nodes"}
+                </div>
+              ) : (
+                filteredNodes.map((node) => {
+                  const isCurrent = session?.id === node.id;
+                  const nodeGroup = node.groupId ? groups.find((g) => g.id === node.groupId) : undefined;
+                  return (
+                    <button
+                      key={node.id}
+                      type="button"
+                      className={`env-node-list-item${isCurrent ? " is-active" : ""}`}
+                      onClick={() => onSelectSession(node.id)}
+                    >
+                      <div className="env-node-list-top">
+                        <span className={`session-health ${node.connected ? "is-online" : ""}`}>
+                          <i />
+                        </span>
+                        <strong>{node.label}</strong>
+                        {node.role && <span className="session-role-badge">{node.role}</span>}
+                      </div>
+                      <div className="env-node-list-meta">
+                        <code>{node.username}@{node.host}:{node.port}</code>
+                      </div>
+                      {nodeGroup && (() => {
+                        const ngStyle = getEnvColorStyle(nodeGroup.environment, nodeGroup.color);
+                        return (
+                          <div className="env-node-list-group">
+                            <span
+                              className={`env-tier-pill is-${nodeGroup.environment}${ngStyle ? " has-custom-color" : ""}`}
+                              style={ngStyle}
+                            >
+                              <i />
+                              {ENV_LEVEL_META[nodeGroup.environment].short}
+                            </span>
+                            <span>{nodeGroup.name}</span>
+                          </div>
+                        );
+                      })()}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </aside>
 
-        {session && (
-          <NodeDossierEditor
-            key={nodeSyncKey}
-            session={session}
-            groups={groups}
-            activeGroup={activeGroup}
-            lang={lang}
-            copiedKey={copiedKey}
-            onCopyValue={copyValue}
-            onDataMutated={onDataMutated}
-          />
-        )}
-      </div>
+          {session ? (
+            <NodeDossierEditor
+              key={nodeSyncKey}
+              session={session}
+              groups={groups}
+              activeGroup={activeNodeGroup}
+              lang={lang}
+              copiedKey={copiedKey}
+              onCopyValue={copyValue}
+              onDataMutated={onDataMutated}
+            />
+          ) : (
+            <section className="env-panel-card">
+              <div className="env-ungrouped-hero">
+                <div className="env-ungrouped-badge">
+                  <Server size={22} />
+                </div>
+                <h3>{lang === "zh" ? "请选择一个节点" : "Select a node"}</h3>
+              </div>
+            </section>
+          )}
+        </div>
+      )}
     </div>
   );
 }

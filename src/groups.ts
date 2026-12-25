@@ -66,6 +66,21 @@ export function normalizeEnvironmentLevel(value: unknown, fallback: EnvironmentL
   return (ENVIRONMENT_LEVELS as readonly string[]).includes(lowered) ? lowered : fallback;
 }
 
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+export function normalizeGroupColor(value: unknown): string | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  if (typeof value !== "string") {
+    throw new Error("color must be a hex string like #6366f1");
+  }
+  const trimmed = value.trim().toLowerCase();
+  if (!trimmed) return undefined;
+  if (!HEX_COLOR_RE.test(trimmed)) {
+    throw new Error("color must be a valid #RRGGBB hex color");
+  }
+  return trimmed;
+}
+
 function normalizeBoundedString(
   value: unknown,
   maxLength: number,
@@ -280,6 +295,7 @@ export function loadGroups(): void {
         id: item.id,
         name: name.slice(0, CONTEXT_LIMITS.maxNameLength),
         environment: normalizeEnvironmentLevel(item.environment),
+        color: typeof item.color === "string" && HEX_COLOR_RE.test(item.color.trim()) ? item.color.trim().toLowerCase() : undefined,
         summary: typeof item.summary === "string" && item.summary.trim() ? item.summary.trim().slice(0, CONTEXT_LIMITS.maxSummaryLength) : undefined,
         instructions: typeof item.instructions === "string" && item.instructions.trim() ? item.instructions.trim().slice(0, CONTEXT_LIMITS.maxInstructionsLength) : undefined,
         notes: typeof item.notes === "string" && item.notes.length > 0 ? item.notes.slice(0, CONTEXT_LIMITS.maxNotesLength) : undefined,
@@ -335,6 +351,7 @@ export function getGroup(groupId: string): EnvironmentGroup | undefined {
 export interface CreateGroupInput {
   name: string;
   environment?: EnvironmentLevel;
+  color?: string;
   summary?: string;
   instructions?: string;
   notes?: string;
@@ -355,6 +372,7 @@ export function createGroup(input: CreateGroupInput, actor: ContextActor = "huma
     id,
     name,
     environment: normalizeEnvironmentLevel(input.environment, "custom"),
+    color: normalizeGroupColor(input.color),
     summary: normalizeBoundedString(input.summary, CONTEXT_LIMITS.maxSummaryLength, "summary"),
     instructions: normalizeBoundedString(input.instructions, CONTEXT_LIMITS.maxInstructionsLength, "instructions", false),
     notes: normalizeBoundedString(input.notes, CONTEXT_LIMITS.maxNotesLength, "notes", false),
@@ -374,6 +392,7 @@ export function createGroup(input: CreateGroupInput, actor: ContextActor = "huma
 export interface UpdateGroupInput {
   name?: string;
   environment?: EnvironmentLevel;
+  color?: string | null;
   summary?: string | null;
   instructions?: string | null;
   notes?: string | null;
@@ -412,6 +431,9 @@ export function updateGroup(
       throw new Error(`Invalid environment level. Expected one of: ${ENVIRONMENT_LEVELS.join(", ")}`);
     }
     next.environment = normalizeEnvironmentLevel(patch.environment);
+  }
+  if (patch.color !== undefined) {
+    next.color = patch.color === null ? undefined : normalizeGroupColor(patch.color);
   }
   if (patch.summary !== undefined) {
     next.summary = patch.summary === null
@@ -467,6 +489,7 @@ export function rollbackGroupToHistory(
     {
       name: snap.name,
       environment: snap.environment,
+      color: snap.color ?? null,
       summary: snap.summary ?? null,
       instructions: snap.instructions ?? null,
       notes: snap.notes ?? null,

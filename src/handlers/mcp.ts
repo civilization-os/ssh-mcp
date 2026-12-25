@@ -436,6 +436,7 @@ export async function handleMcpToolCall(name: string, args: any, globalHttpPort:
         const created = createGroup({
           name: args.name,
           environment: args.environment,
+          color: args.color,
           summary: args.summary,
           instructions: args.instructions,
           notes: args.notes,
@@ -461,6 +462,7 @@ export async function handleMcpToolCall(name: string, args: any, globalHttpPort:
         updateGroup(args.groupId, {
           name: args.name,
           environment: args.environment,
+          color: args.color,
           summary: args.summary,
           instructions: args.instructions,
           notes: args.notes,

@@ -27,6 +27,7 @@ export interface EnvironmentGroup {
   id: string;
   name: string;
   environment: EnvironmentLevel;
+  color?: string;
   summary?: string;
   instructions?: string;
   notes?: string;
@@ -94,3 +95,26 @@ export const ROLE_PRESETS = [
   "worker",
   "bastion",
 ];
+
+export const CUSTOM_ENV_COLORS = [
+  "#6366f1", // 靛蓝 Indigo
+  "#0d9488", // 青碧 Teal
+  "#0284c7", // 天空蓝 Sky
+  "#16a34a", // 翡翠绿 Emerald
+  "#d97706", // 琥珀金 Amber
+  "#ea580c", // 珊瑚橘 Orange
+  "#db2777", // 玫瑰粉 Pink
+  "#64748b", // 石板灰 Slate
+] as const;
+
+export const DEFAULT_CUSTOM_ENV_COLOR = "#6366f1";
+
+export function getEnvColorStyle(
+  environment: EnvironmentLevel,
+  color?: string
+): React.CSSProperties | undefined {
+  if (environment !== "custom" || !color || !/^#[0-9a-fA-F]{6}$/.test(color)) {
+    return undefined;
+  }
+  return { "--env-custom-color": color } as React.CSSProperties;
+}

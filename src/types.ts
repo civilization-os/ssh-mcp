@@ -34,6 +34,7 @@ export interface EnvironmentGroup {
   id: string;
   name: string;
   environment: EnvironmentLevel;
+  color?: string;
   summary?: string;
   instructions?: string;
   notes?: string;
@@ -103,6 +104,7 @@ export interface SshGroupGetArgs {
 export interface SshGroupCreateArgs {
   name: string;
   environment?: EnvironmentLevel;
+  color?: string;
   summary?: string;
   instructions?: string;
   notes?: string;
@@ -115,6 +117,7 @@ export interface SshGroupUpdateArgs {
   groupId: string;
   name?: string;
   environment?: EnvironmentLevel;
+  color?: string | null;
   summary?: string | null;
   instructions?: string | null;
   notes?: string | null;

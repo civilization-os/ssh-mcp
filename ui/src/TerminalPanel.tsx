@@ -799,6 +799,7 @@ export interface TerminalPanelProps {
   onRefreshSnippets: () => void | Promise<void>;
   pendingSnippetRun?: { nonce: number; snippet: QuickSnippet; insertOnly?: boolean } | null;
   onClearPendingSnippetRun?: () => void;
+  agentActivity?: { clientName: string; tool: string; active: boolean } | null;
   isTerminalTabActive: boolean;
   onSelectShell: (id: string) => void;
   onCloseShell: (id: string) => void;
@@ -824,6 +825,7 @@ export function TerminalPanel({
   onRefreshSnippets,
   pendingSnippetRun,
   onClearPendingSnippetRun,
+  agentActivity,
   isTerminalTabActive,
   onSelectShell,
   onCloseShell,
@@ -1585,6 +1587,15 @@ export function TerminalPanel({
           )}
 
           <div className="terminal-badge-group">
+            {agentActivity && (
+              <span
+                className={`terminal-ai-badge${agentActivity.active ? " is-active" : ""}`}
+                title={`${agentActivity.clientName} · ${agentActivity.tool}`}
+              >
+                <Sparkles size={10} />
+                <span>{agentActivity.clientName}</span>
+              </span>
+            )}
             <span className={`terminal-status-dot ${activeStatus.connected ? "online" : "offline"}`} />
             <span className="terminal-size-badge">
               {activeStatus.cols}×{activeStatus.rows}
@@ -2317,7 +2328,7 @@ export function TerminalPanel({
 
       {/* Terminal Viewport + Floating Search Bar */}
       <div
-        className="terminal-shell-frame"
+        className={`terminal-shell-frame${agentActivity ? " is-ai-active" : ""}`}
         style={{ backgroundColor: getThemePreset(themeId).xterm.background }}
       >
         {searchOpen && (

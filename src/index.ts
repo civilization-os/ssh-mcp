@@ -30,9 +30,9 @@ function readPackageVersion(): string {
     const __dirname = path.dirname(fileURLToPath(import.meta.url));
     const pkgPath = path.join(__dirname, "..", "package.json");
     const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8")) as { version?: string };
-    return pkg.version || "2.8.3";
+    return pkg.version || "2.8.4";
   } catch {
-    return "2.8.3";
+    return "2.8.4";
   }
 }
 
@@ -229,6 +229,7 @@ const TOOL_CATALOG = [
         properties: {
           name: { type: "string", description: "Environment group name (e.g. 'Production E-Commerce', 'GPU Inference Lab')" },
           environment: { type: "string", enum: ["prod", "staging", "dev", "test", "local", "custom"], description: "Environment tier (default: custom)" },
+          color: { type: "string", description: "Optional custom hex badge color (#RRGGBB) used when environment is 'custom'" },
           summary: { type: "string", description: "Short one-line description of this environment" },
           instructions: { type: "string", description: "Shared operational guidelines, guardrails, or runbook reminders for this environment" },
           notes: { type: "string", description: "Shared Markdown architecture, topology, deployment, or troubleshooting notes" },
@@ -248,6 +249,7 @@ const TOOL_CATALOG = [
           groupId: { type: "string", description: "Environment group ID to update" },
           name: { type: "string", description: "Updated group name" },
           environment: { type: "string", enum: ["prod", "staging", "dev", "test", "local", "custom"], description: "Updated environment tier" },
+          color: { type: ["string", "null"], description: "Optional custom hex badge color (#RRGGBB) for 'custom' environment (null to reset)" },
           summary: { type: ["string", "null"], description: "Updated short summary (null to clear)" },
           instructions: { type: ["string", "null"], description: "Updated operational guidelines (null to clear)" },
           notes: { type: ["string", "null"], description: "Replace shared Markdown notes (null to clear)" },
@@ -676,10 +678,12 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
 server.setRequestHandler(CallToolRequestSchema, async (request) => {
   const { name, arguments: args } = request.params;
   try {
+    const clientInfo = server.getClientVersion();
+    const clientName = clientInfo?.name?.trim() || undefined;
     const res = await runtimeRequest("/api/mcp/tool", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, args })
+      body: JSON.stringify({ name, args, ...(clientName ? { clientName } : {}) })
     });
 
     if (!res.ok) {
