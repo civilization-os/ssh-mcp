@@ -11,6 +11,7 @@ import {
   Server,
   Sparkles,
   Tag,
+  TerminalSquare,
   Trash2,
   User,
   UserMinus,
@@ -26,6 +27,7 @@ import {
   type EnvironmentLevel,
   type SshSession,
 } from "./envTypes";
+import { extractSnippetVariables, type QuickSnippet } from "./snippetTypes";
 import { ContextHistoryPanel } from "./ContextHistoryPanel";
 
 interface KeyValueRow {
@@ -39,6 +41,9 @@ interface EnvironmentViewProps {
   sessions: SshSession[];
   groups: EnvironmentGroup[];
   focusedGroupId?: string;
+  snippets?: QuickSnippet[];
+  onRefreshSnippets?: () => void | Promise<void>;
+  onSelectGroup?: (groupId: string) => void;
   lang: Language;
   onSelectSession: (sessionId: string) => void;
   onOpenCreateGroup: (assignSessionId?: string) => void;
@@ -80,6 +85,8 @@ function GroupDossierEditor({
   activeGroup,
   session,
   sessions,
+  groupSnippets,
+  onRefreshSnippets,
   lang,
   copiedKey,
   onCopyValue,
@@ -90,6 +97,8 @@ function GroupDossierEditor({
   activeGroup: EnvironmentGroup;
   session: SshSession | null;
   sessions: SshSession[];
+  groupSnippets: QuickSnippet[];
+  onRefreshSnippets?: () => void | Promise<void>;
   lang: Language;
   copiedKey: string;
   onCopyValue: (key: string, val: string) => void;
@@ -111,6 +120,53 @@ function GroupDossierEditor({
   const [groupError, setGroupError] = useState("");
   const [confirmDeleteGroup, setConfirmDeleteGroup] = useState(false);
   const [addingMemberId, setAddingMemberId] = useState("");
+  const [newSnipLabel, setNewSnipLabel] = useState("");
+  const [newSnipCmd, setNewSnipCmd] = useState("");
+  const [newSnipDesc, setNewSnipDesc] = useState("");
+  const [snipBusy, setSnipBusy] = useState(false);
+
+  const handleAddGroupSnippet = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cmd = newSnipCmd.trim();
+    if (!cmd || snipBusy) return;
+    setSnipBusy(true);
+    setGroupError("");
+    try {
+      const res = await fetch("/api/snippets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          label: newSnipLabel.trim() || cmd,
+          cmd,
+          description: newSnipDesc.trim() || undefined,
+          scope: "group",
+          scopeId: activeGroup.id,
+        }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+      setNewSnipLabel("");
+      setNewSnipCmd("");
+      setNewSnipDesc("");
+      await onRefreshSnippets?.();
+    } catch (err) {
+      setGroupError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSnipBusy(false);
+    }
+  };
+
+  const handleDeleteGroupSnippet = async (snippetId: string) => {
+    try {
+      const res = await fetch(`/api/snippets/${encodeURIComponent(snippetId)}`, { method: "DELETE" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      await onRefreshSnippets?.();
+    } catch (err) {
+      setGroupError(err instanceof Error ? err.message : String(err));
+    }
+  };
 
   const availableToAdd = useMemo(
     () => sessions.filter((s) => s.groupId !== activeGroup.id),
@@ -541,6 +597,98 @@ function GroupDossierEditor({
             })}
           </div>
         )}
+      </div>
+
+      <div className="env-field-block">
+        <div className="env-field-label-row">
+          <label className="env-field-label" style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+            <TerminalSquare size={12} />
+            {lang === "zh"
+              ? `环境专属快捷命令 (${groupSnippets.length})`
+              : `Group Quick Snippets (${groupSnippets.length})`}
+          </label>
+          <span className="env-field-hint">
+            {lang === "zh" ? "终端快捷栏与 AI 实时共享" : "Synced live with terminal & AI"}
+          </span>
+        </div>
+
+        {groupSnippets.length > 0 && (
+          <div className="env-snippet-list">
+            {groupSnippets.map((item) => {
+              const vars = item.variables?.length ? item.variables : extractSnippetVariables(item.cmd);
+              return (
+                <div key={item.id} className="env-snippet-item">
+                  <div className="env-snippet-item-main">
+                    <div className="env-snippet-item-head">
+                      <strong>{item.label}</strong>
+                      {vars.length > 0 && (
+                        <span className="terminal-cmd-var-badge" title={vars.map((v) => v.name).join(", ")}>
+                          {"{}"}
+                        </span>
+                      )}
+                      {item.updatedBy === "ai" && <span className="terminal-cmd-ai-badge">AI</span>}
+                    </div>
+                    <code>{item.cmd}</code>
+                    {item.description && <small>{item.description}</small>}
+                  </div>
+                  <div className="env-snippet-item-actions">
+                    <button
+                      type="button"
+                      className="env-kv-icon-btn"
+                      title={lang === "zh" ? "复制命令" : "Copy command"}
+                      onClick={() => onCopyValue(`snp:${item.id}`, item.cmd)}
+                    >
+                      {copiedKey === `snp:${item.id}` ? <Check size={12} /> : <Copy size={12} />}
+                    </button>
+                    <button
+                      type="button"
+                      className="env-kv-icon-btn is-danger"
+                      title={lang === "zh" ? "删除快捷命令" : "Delete snippet"}
+                      onClick={() => void handleDeleteGroupSnippet(item.id)}
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <form onSubmit={(e) => void handleAddGroupSnippet(e)} className="env-snippet-add-form">
+          <input
+            type="text"
+            className="shadcn-input env-input"
+            placeholder={lang === "zh" ? "名称（可选）" : "Label (optional)"}
+            value={newSnipLabel}
+            onChange={(e) => setNewSnipLabel(e.target.value)}
+            style={{ width: "120px" }}
+          />
+          <input
+            type="text"
+            required
+            className="shadcn-input env-input env-snippet-cmd-input"
+            placeholder={lang === "zh" ? "命令（支持 {{变量:默认值}}）" : "Command (supports {{var:default}})"}
+            value={newSnipCmd}
+            onChange={(e) => setNewSnipCmd(e.target.value)}
+          />
+          <input
+            type="text"
+            className="shadcn-input env-input"
+            placeholder={lang === "zh" ? "说明（可选）" : "Note (optional)"}
+            value={newSnipDesc}
+            onChange={(e) => setNewSnipDesc(e.target.value)}
+            style={{ width: "140px" }}
+          />
+          <button
+            type="submit"
+            disabled={snipBusy || !newSnipCmd.trim()}
+            className="shadcn-btn shadcn-btn-outline env-mini-action"
+          >
+            <Plus size={12} />
+            {lang === "zh" ? "添加" : "Add"}
+          </button>
+        </form>
       </div>
 
       <ContextHistoryPanel
@@ -989,6 +1137,9 @@ export function EnvironmentView({
   sessions,
   groups,
   focusedGroupId,
+  snippets = [],
+  onRefreshSnippets,
+  onSelectGroup,
   lang,
   onSelectSession,
   onOpenCreateGroup,
@@ -998,10 +1149,25 @@ export function EnvironmentView({
   const [assignError, setAssignError] = useState("");
 
   const activeGroup: EnvironmentGroup | null = useMemo(() => {
-    const targetId = session?.groupId || focusedGroupId;
-    if (!targetId) return null;
-    return groups.find((g) => g.id === targetId) ?? null;
-  }, [session?.groupId, focusedGroupId, groups]);
+    const targetId = focusedGroupId || session?.groupId;
+    if (targetId) {
+      const found = groups.find((g) => g.id === targetId);
+      if (found) return found;
+    }
+    return null;
+  }, [focusedGroupId, session?.groupId, groups]);
+
+  const activeGroupSnippets = useMemo(
+    () =>
+      activeGroup
+        ? snippets.filter((s) => s.scope === "group" && s.scopeId === activeGroup.id)
+        : [],
+    [activeGroup, snippets]
+  );
+
+  const handlePickGroup = (groupId: string) => {
+    onSelectGroup?.(groupId);
+  };
 
   const handleAssignNodeToGroup = async (targetSessionId: string, targetGroupId: string | null) => {
     setAssignError("");
@@ -1074,6 +1240,34 @@ export function EnvironmentView({
         </div>
       )}
 
+      {groups.length > 0 && (
+        <div className="env-group-switcher" role="tablist" aria-label={lang === "zh" ? "切换环境组" : "Switch environment group"}>
+          {groups.map((g) => {
+            const isActive = activeGroup?.id === g.id;
+            const tierMeta = ENV_LEVEL_META[g.environment] || ENV_LEVEL_META.custom;
+            return (
+              <button
+                key={g.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                className={`env-group-switch-pill is-env-${g.environment}${isActive ? " is-active" : ""}`}
+                onClick={() => handlePickGroup(g.id)}
+              >
+                <span className={`env-tier-pill is-${g.environment}`}>
+                  <i />
+                  {tierMeta.short}
+                </span>
+                <span className="env-group-switch-name">{g.name}</span>
+                <span className="env-group-switch-count">
+                  {g.onlineCount}/{g.memberCount}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       <div className="env-dossier-grid">
         <section className={`env-panel-card ${activeGroup ? `is-env-${activeGroup.environment}` : ""}`}>
           {activeGroup ? (
@@ -1082,12 +1276,17 @@ export function EnvironmentView({
               activeGroup={activeGroup}
               session={session}
               sessions={sessions}
+              groupSnippets={activeGroupSnippets}
+              onRefreshSnippets={onRefreshSnippets}
               lang={lang}
               copiedKey={copiedKey}
               onCopyValue={copyValue}
               onSelectSession={onSelectSession}
               onAssignNodeToGroup={handleAssignNodeToGroup}
-              onDataMutated={onDataMutated}
+              onDataMutated={() => {
+                onDataMutated();
+                void onRefreshSnippets?.();
+              }}
             />
           ) : (
             <div className="env-ungrouped-hero">

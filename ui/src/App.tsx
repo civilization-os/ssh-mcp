@@ -331,6 +331,8 @@ export default function App() {
   const snippetRunSeqRef = useRef(0);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [focusedGroupId, setFocusedGroupId] = useState<string>("");
+  const [pendingDeleteGroupId, setPendingDeleteGroupId] = useState<string>("");
+  const pendingDeleteGroupTimerRef = useRef<number | null>(null);
   const [draggingSessionId, setDraggingSessionId] = useState<string>("");
   const [dropTargetGroupId, setDropTargetGroupId] = useState<string | null>(null);
   const [dragMoveNotice, setDragMoveNotice] = useState<{ id: number; text: string } | null>(null);
@@ -596,6 +598,50 @@ export default function App() {
       }
     }
     setActiveTab("environment");
+  };
+
+  const clearPendingDeleteGroup = useCallback(() => {
+    if (pendingDeleteGroupTimerRef.current !== null) {
+      window.clearTimeout(pendingDeleteGroupTimerRef.current);
+      pendingDeleteGroupTimerRef.current = null;
+    }
+    setPendingDeleteGroupId("");
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (pendingDeleteGroupTimerRef.current !== null) {
+        window.clearTimeout(pendingDeleteGroupTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleSidebarDeleteGroupClick = async (group: EnvironmentGroup) => {
+    if (pendingDeleteGroupId !== group.id) {
+      clearPendingDeleteGroup();
+      setPendingDeleteGroupId(group.id);
+      pendingDeleteGroupTimerRef.current = window.setTimeout(() => {
+        setPendingDeleteGroupId("");
+        pendingDeleteGroupTimerRef.current = null;
+      }, 3000);
+      return;
+    }
+    clearPendingDeleteGroup();
+    try {
+      const res = await fetch(`${API_BASE}/api/groups/${encodeURIComponent(group.id)}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      if (focusedGroupId === group.id) {
+        setFocusedGroupId("");
+      }
+      setRefreshNonce(n => n + 1);
+      void fetchSnippets();
+    } catch (err) {
+      console.error("Failed to delete environment group:", err);
+    }
   };
 
   const openEditModal = (session: SshSession) => {
@@ -1374,7 +1420,10 @@ export default function App() {
                         <span className="env-rack-count">
                           {group.onlineCount}/{groupSessions.length}
                         </span>
-                        <div className="env-rack-actions" onClick={e => e.stopPropagation()}>
+                        <div
+                          className={`env-rack-actions${pendingDeleteGroupId === group.id ? " is-confirming" : ""}`}
+                          onClick={e => e.stopPropagation()}
+                        >
                           <button
                             type="button"
                             onClick={() => openGroupDossier(group)}
@@ -1390,6 +1439,29 @@ export default function App() {
                             aria-label={lang === "zh" ? "向此环境添加服务器" : "Add server to this group"}
                           >
                             <Plus size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            className={`env-rack-del-btn${pendingDeleteGroupId === group.id ? " is-confirming" : ""}`}
+                            onClick={() => void handleSidebarDeleteGroupClick(group)}
+                            onBlur={() => {
+                              if (pendingDeleteGroupId === group.id) clearPendingDeleteGroup();
+                            }}
+                            title={
+                              pendingDeleteGroupId === group.id
+                                ? (lang === "zh" ? "再次点击确认删除（节点将移至未分组）" : "Click again to confirm (nodes move to ungrouped)")
+                                : (lang === "zh" ? "删除此环境组（节点保留并移至未分组）" : "Delete group (nodes move to ungrouped)")
+                            }
+                            aria-label={
+                              pendingDeleteGroupId === group.id
+                                ? (lang === "zh" ? "确认删除环境组" : "Confirm delete group")
+                                : (lang === "zh" ? "删除环境组" : "Delete group")
+                            }
+                          >
+                            <Trash2 size={11} />
+                            {pendingDeleteGroupId === group.id && (
+                              <span>{lang === "zh" ? "确认" : "OK"}</span>
+                            )}
                           </button>
                         </div>
                       </div>
@@ -1821,6 +1893,9 @@ export default function App() {
                           sessions={sessions}
                           groups={groups}
                           focusedGroupId={focusedGroupId}
+                          snippets={snippets}
+                          onRefreshSnippets={fetchSnippets}
+                          onSelectGroup={(gid) => setFocusedGroupId(gid)}
                           lang={lang}
                           onSelectSession={(sid) => {
                             setSelectedSessionId(sid);
@@ -1828,7 +1903,10 @@ export default function App() {
                             if (nextSess?.groupId) setFocusedGroupId(nextSess.groupId);
                           }}
                           onOpenCreateGroup={(assignId) => openCreateGroupModal(assignId)}
-                          onDataMutated={() => setRefreshNonce(n => n + 1)}
+                          onDataMutated={() => {
+                            setRefreshNonce(n => n + 1);
+                            void fetchSnippets();
+                          }}
                         />
                       </Suspense>
                     </div>
