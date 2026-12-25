@@ -1592,7 +1592,7 @@ export function TerminalPanel({
                 className={`terminal-ai-badge${agentActivity.active ? " is-active" : ""}`}
                 title={`${agentActivity.clientName} · ${agentActivity.tool}`}
               >
-                <Sparkles size={10} />
+                <i className="session-agent-aurora-dot" aria-hidden="true" />
                 <span>{agentActivity.clientName}</span>
               </span>
             )}

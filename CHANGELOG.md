@@ -2,6 +2,16 @@
 
 本文件记录 `ssh-mcp` 各桌面端与服务端版本的主要功能更新与问题修复。
 
+## v2.8.5 (2026-12-26)
+
+### 视觉与排版优化 (Aurora AI Glow & Card Polish)
+- **PTY 升级为彩色动态极光流光边框**：
+  - 使用 CSS `@property --ai-glow-angle` 驱动 `conic-gradient` 旋转流光（参考 Apple Intelligence / Gemini 光边效果），通过 `mask-composite: exclude` 镂空中间区域，双层叠加 `2.5px` 锐利彩色细边与柔和模糊内晕染，不遮挡任何终端文字且尊重 `prefers-reduced-motion`。
+  - 终端工具栏的 AI 客户端徽章同步换用流光旋转圆点。
+- **修复左侧服务器卡片 AI 徽标挤压心跳文字的问题**：
+  - `.session-card-foot` 保持 `white-space: nowrap`，不再折行。
+  - 将活跃 Agent 信息移至底部独立紧凑行（`.session-agent-row`），完整显示客户端名（如 `reasonix-fallback`）及当前工具短名（如 `shell_write`）。
+
 ## v2.8.4 (2026-12-26)
 
 ### 新增与优化 (Environment Split Tabs, Custom Colors & AI Presence)

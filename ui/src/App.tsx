@@ -295,15 +295,6 @@ function SessionItem({
               )}
             </span>
             <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: "5px" }}>
-              {agentActivity && (
-                <span
-                  className={`session-agent-badge${agentActivity.active ? " is-active" : ""}`}
-                  title={`${agentActivity.clientName} · ${agentActivity.tool}`}
-                >
-                  <Bot size={10} />
-                  <span>{agentActivity.clientName}</span>
-                </span>
-              )}
               {(sess.hasNotes || sess.summary) && (
                 <span
                   className="session-note-indicator"
@@ -337,6 +328,17 @@ function SessionItem({
               <em>{sess.authType === "privateKey" ? "KEY" : "PWD"}</em>
             </div>
           </div>
+          {agentActivity && (
+            <div
+              className={`session-agent-row${agentActivity.active ? " is-active" : ""}`}
+              title={`${agentActivity.clientName} · ${agentActivity.tool}`}
+            >
+              <i className="session-agent-aurora-dot" aria-hidden="true" />
+              <Bot size={10} />
+              <span className="session-agent-name">{agentActivity.clientName}</span>
+              <span className="session-agent-tool">{agentActivity.tool.replace(/^ssh_/, "")}</span>
+            </div>
+          )}
         </motion.div>
       </div>
     </motion.div>
