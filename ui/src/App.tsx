@@ -202,7 +202,8 @@ function SessionItem({
   isSelected, 
   isDragging,
   isJustLanded,
-  agentActivity,
+  agentActivities,
+  onOpenAgentPopover,
   onSelect, 
   onEdit, 
   onDelete, 
@@ -215,7 +216,8 @@ function SessionItem({
   isSelected: boolean; 
   isDragging?: boolean;
   isJustLanded?: boolean;
-  agentActivity?: AgentActivityInfo | null;
+  agentActivities?: AgentActivityInfo[];
+  onOpenAgentPopover?: (sess: SshSession, anchorRect: DOMRect) => void;
   onSelect: () => void; 
   onEdit: () => void; 
   onDelete: () => void;
@@ -328,17 +330,32 @@ function SessionItem({
               <em>{sess.authType === "privateKey" ? "KEY" : "PWD"}</em>
             </div>
           </div>
-          {agentActivity && (
-            <div
-              className={`session-agent-row${agentActivity.active ? " is-active" : ""}`}
-              title={`${agentActivity.clientName} · ${agentActivity.tool}`}
-            >
-              <i className="session-agent-aurora-dot" aria-hidden="true" />
-              <Bot size={10} />
-              <span className="session-agent-name">{agentActivity.clientName}</span>
-              <span className="session-agent-tool">{agentActivity.tool.replace(/^ssh_/, "")}</span>
-            </div>
-          )}
+          {agentActivities && agentActivities.length > 0 && (() => {
+            const lead = agentActivities[0];
+            const extraCount = agentActivities.length - 1;
+            const anyActive = agentActivities.some(a => a.active);
+            return (
+              <button
+                type="button"
+                className={`session-agent-row${anyActive ? " is-active" : ""}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  onOpenAgentPopover?.(sess, rect);
+                }}
+                title={lang === "zh" ? "点击查看当前操作的 Agent 详情" : "Click to inspect active agents"}
+              >
+                <i className="session-agent-aurora-dot" aria-hidden="true" />
+                <Bot size={10} />
+                <span className="session-agent-name">{lead.clientName}</span>
+                {extraCount > 0 ? (
+                  <span className="session-agent-more">+{extraCount}</span>
+                ) : (
+                  <span className="session-agent-tool">{lead.tool.replace(/^ssh_/, "")}</span>
+                )}
+              </button>
+            );
+          })()}
         </motion.div>
       </div>
     </motion.div>
@@ -349,8 +366,10 @@ export default function App() {
   const [sessions, setSessions] = useState<SshSession[]>([]);
   const [groups, setGroups] = useState<EnvironmentGroup[]>([]);
   const [snippets, setSnippets] = useState<QuickSnippet[]>([]);
-  const [agentActivityBySession, setAgentActivityBySession] = useState<Record<string, AgentActivityInfo>>({});
-  const [agentActivityByShell, setAgentActivityByShell] = useState<Record<string, AgentActivityInfo>>({});
+  const [agentActivityBySession, setAgentActivityBySession] = useState<Record<string, AgentActivityInfo[]>>({});
+  const [agentActivityByShell, setAgentActivityByShell] = useState<Record<string, AgentActivityInfo[]>>({});
+  const [agentPopover, setAgentPopover] = useState<{ sessionId: string; sessionLabel: string; top: number; left: number } | null>(null);
+  const agentPopoverRef = useRef<HTMLDivElement>(null);
   const [activityNow, setActivityNow] = useState<number>(() => Date.now());
   const [pendingSnippetRun, setPendingSnippetRun] = useState<{ nonce: number; snippet: QuickSnippet; insertOnly?: boolean } | null>(null);
   const snippetsMigratedRef = useRef(false);
@@ -827,11 +846,22 @@ export default function App() {
         try {
           const payload = JSON.parse((ev as MessageEvent).data) as AgentActivityInfo;
           setActivityNow(Date.now());
+          const upsertBucket = (list: AgentActivityInfo[] | undefined, item: AgentActivityInfo): AgentActivityInfo[] => {
+            const next = (list ?? []).filter(a => a.clientName !== item.clientName);
+            next.push(item);
+            return next.sort((a, b) => (a.active !== b.active ? (a.active ? -1 : 1) : b.updatedAt - a.updatedAt));
+          };
           if (payload.sessionId) {
-            setAgentActivityBySession(prev => ({ ...prev, [payload.sessionId!]: payload }));
+            setAgentActivityBySession(prev => ({
+              ...prev,
+              [payload.sessionId!]: upsertBucket(prev[payload.sessionId!], payload),
+            }));
           }
           if (payload.shellId) {
-            setAgentActivityByShell(prev => ({ ...prev, [payload.shellId!]: payload }));
+            setAgentActivityByShell(prev => ({
+              ...prev,
+              [payload.shellId!]: upsertBucket(prev[payload.shellId!], payload),
+            }));
           }
         } catch {
           // ignore malformed activity payload
@@ -970,20 +1000,59 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [agentActivityBySession, agentActivityByShell]);
 
-  const getSessionAgentActivity = (sessionId: string): AgentActivityInfo | null => {
-    const entry = agentActivityBySession[sessionId];
-    if (!entry) return null;
-    if (entry.active || activityNow - entry.updatedAt <= 45_000) return entry;
-    return null;
+  const getSessionAgentActivities = (sessionId: string): AgentActivityInfo[] => {
+    const entries = agentActivityBySession[sessionId];
+    if (!entries || entries.length === 0) return [];
+    return entries.filter(entry => entry.active || activityNow - entry.updatedAt <= 60_000);
   };
 
   const getShellAgentActivity = (shellId: string): AgentActivityInfo | null => {
-    const entry = agentActivityByShell[shellId];
-    if (!entry) return null;
-    const isPtyTool = entry.tool === "ssh_shell_write" || entry.tool === "ssh_shell_read" || entry.tool === "ssh_shell";
-    if (!isPtyTool) return null;
-    if (entry.active || activityNow - entry.updatedAt <= 3_500) return entry;
-    return null;
+    const entries = agentActivityByShell[shellId];
+    if (!entries || entries.length === 0) return null;
+    const alive = entries.filter(entry => {
+      const isPtyTool = entry.tool === "ssh_shell_write" || entry.tool === "ssh_shell_read" || entry.tool === "ssh_shell";
+      return isPtyTool && (entry.active || activityNow - entry.updatedAt <= 3_500);
+    });
+    if (alive.length === 0) return null;
+    const lead = alive[0];
+    if (alive.length === 1) return lead;
+    return {
+      ...lead,
+      clientName: `${lead.clientName} +${alive.length - 1}`,
+      active: alive.some(a => a.active),
+    };
+  };
+
+  useEffect(() => {
+    if (!agentPopover) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (agentPopoverRef.current && !agentPopoverRef.current.contains(e.target as Node)) {
+        setAgentPopover(null);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setAgentPopover(null);
+    };
+    window.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [agentPopover]);
+
+  const openAgentPopoverForSession = (sess: SshSession, rect: DOMRect) => {
+    if (agentPopover?.sessionId === sess.id) {
+      setAgentPopover(null);
+      return;
+    }
+    const maxTop = Math.max(12, window.innerHeight - 280);
+    setAgentPopover({
+      sessionId: sess.id,
+      sessionLabel: sess.label,
+      top: Math.min(maxTop, Math.max(12, rect.top - 8)),
+      left: Math.min(window.innerWidth - 310, rect.right + 12),
+    });
   };
 
   // Global keyboard shortcuts: Ctrl+K / Cmd+K for Command Palette, Escape for modals
@@ -1406,7 +1475,8 @@ export default function App() {
                 isSelected={selectedSessionId === sess.id}
                 isDragging={draggingSessionId === sess.id}
                 isJustLanded={justLandedSessionId === sess.id}
-                agentActivity={getSessionAgentActivity(sess.id)}
+                agentActivities={getSessionAgentActivities(sess.id)}
+                onOpenAgentPopover={openAgentPopoverForSession}
                 lang={lang}
                 pingMs={pingMs}
                 onSelect={() => {
@@ -2699,6 +2769,98 @@ export default function App() {
             </motion.form>
           </motion.div>
         )}
+      </AnimatePresence>
+
+      {/* Active AI Agents Info Popover */}
+      <AnimatePresence>
+        {agentPopover && (() => {
+          const list = getSessionAgentActivities(agentPopover.sessionId);
+          return (
+            <motion.div
+              ref={agentPopoverRef}
+              className="agent-info-popover"
+              style={{ top: `${agentPopover.top}px`, left: `${agentPopover.left}px` }}
+              initial={{ opacity: 0, scale: 0.94, x: -6 }}
+              animate={{ opacity: 1, scale: 1, x: 0 }}
+              exit={{ opacity: 0, scale: 0.94, x: -6 }}
+              transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
+              role="dialog"
+              aria-label={lang === "zh" ? "活跃 Agent 信息" : "Active agents"}
+            >
+              <div className="agent-info-popover-head">
+                <div className="agent-info-popover-title">
+                  <i className="session-agent-aurora-dot" aria-hidden="true" />
+                  <strong>{agentPopover.sessionLabel}</strong>
+                  <span>{lang === "zh" ? `${list.length} 个 Agent` : `${list.length} agent(s)`}</span>
+                </div>
+                <button
+                  type="button"
+                  className="agent-info-close-btn"
+                  onClick={() => setAgentPopover(null)}
+                  aria-label="Close"
+                >
+                  <X size={12} />
+                </button>
+              </div>
+              {list.length === 0 ? (
+                <div className="agent-info-empty">
+                  {lang === "zh" ? "暂无近期活跃的 Agent" : "No recently active agents"}
+                </div>
+              ) : (
+                <div className="agent-info-list">
+                  {list.map((agent) => {
+                    const secAgo = Math.max(0, Math.floor((activityNow - agent.updatedAt) / 1000));
+                    const timeLabel = agent.active
+                      ? (lang === "zh" ? "执行中" : "Running")
+                      : secAgo < 3
+                        ? (lang === "zh" ? "刚刚" : "just now")
+                        : (lang === "zh" ? `${secAgo} 秒前` : `${secAgo}s ago`);
+                    return (
+                      <div key={agent.clientName} className={`agent-info-item${agent.active ? " is-active" : ""}`}>
+                        <div className="agent-info-item-top">
+                          <Bot size={12} />
+                          <strong>{agent.clientName}</strong>
+                          <span className={`agent-info-status${agent.active ? " is-active" : ""}`}>
+                            {timeLabel}
+                          </span>
+                        </div>
+                        <div className="agent-info-item-meta">
+                          <code>{agent.tool}</code>
+                          {agent.shellId && <span className="agent-info-shell">{agent.shellId}</span>}
+                        </div>
+                        <div className="agent-info-item-actions">
+                          {agent.shellId && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedSessionId(agentPopover.sessionId);
+                                setActiveShellId(agent.shellId!);
+                                setActiveTab("terminal");
+                                setAgentPopover(null);
+                              }}
+                            >
+                              {lang === "zh" ? "查看终端" : "Open PTY"}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedSessionId(agentPopover.sessionId);
+                              setActiveTab("audit");
+                              setAgentPopover(null);
+                            }}
+                          >
+                            {lang === "zh" ? "查看审计" : "Audit"}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </motion.div>
+          );
+        })()}
       </AnimatePresence>
 
       {/* Command Palette (Ctrl+K) */}

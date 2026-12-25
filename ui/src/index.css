@@ -3036,15 +3036,16 @@ table th,
   display: flex;
   align-items: center;
   gap: 2px;
-  padding-left: 16px;
+  padding: 2px 2px 2px 10px;
   border-radius: 6px;
-  background: linear-gradient(90deg, transparent 0%, hsl(var(--card)) 36%, hsl(var(--card)) 100%);
+  background: linear-gradient(90deg, transparent 0%, hsl(var(--card)) 22%, hsl(var(--card)) 100%);
   opacity: 0;
   pointer-events: none;
   transition: opacity .15s ease;
 }
 .session-card.is-selected .session-card-actions {
-  background: linear-gradient(90deg, transparent 0%, color-mix(in oklab, hsl(var(--primary)) 12%, hsl(var(--card))) 36%, color-mix(in oklab, hsl(var(--primary)) 12%, hsl(var(--card))) 100%);
+  background: hsl(var(--accent));
+  box-shadow: -8px 0 10px hsl(var(--accent));
 }
 .session-card:hover .session-card-actions,
 .session-card:focus-within .session-card-actions { opacity: 1; pointer-events: auto; }
@@ -6718,6 +6719,7 @@ table th,
 }
 
 .session-agent-row {
+  width: 100%;
   display: flex;
   align-items: center;
   gap: 5px;
@@ -6734,6 +6736,201 @@ table th,
   color: hsl(var(--foreground));
   font: 600 10px/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   overflow: hidden;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.14s ease, filter 0.14s ease;
+}
+
+.session-agent-row:hover {
+  border-color: color-mix(in oklab, #a855f7 56%, transparent);
+  filter: brightness(1.06);
+}
+
+.session-agent-more {
+  flex-shrink: 0;
+  padding: 0 5px;
+  height: 15px;
+  line-height: 15px;
+  border-radius: 999px;
+  background: color-mix(in oklab, #a855f7 20%, transparent);
+  color: hsl(var(--foreground));
+  font-size: 9px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.agent-info-popover {
+  position: fixed;
+  z-index: 120;
+  width: 292px;
+  padding: 10px;
+  border-radius: var(--md-shape-md);
+  border: 1px solid hsl(var(--border));
+  background: hsl(var(--popover));
+  box-shadow: var(--md-elevation-3);
+  color: hsl(var(--popover-foreground));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.agent-info-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid hsl(var(--border));
+}
+
+.agent-info-popover-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.agent-info-popover-title strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-info-popover-title span {
+  font-size: 10.5px;
+  color: hsl(var(--muted-foreground));
+  white-space: nowrap;
+}
+
+.agent-info-close-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: hsl(var(--muted-foreground));
+  cursor: pointer;
+}
+
+.agent-info-close-btn:hover {
+  background: hsl(var(--secondary));
+  color: hsl(var(--foreground));
+}
+
+.agent-info-empty {
+  padding: 10px 4px;
+  font-size: 11.5px;
+  color: hsl(var(--muted-foreground));
+  text-align: center;
+}
+
+.agent-info-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.agent-info-item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 9px;
+  border-radius: 8px;
+  border: 1px solid hsl(var(--border));
+  background: hsl(var(--background) / 0.6);
+}
+
+.agent-info-item.is-active {
+  border-color: color-mix(in oklab, #a855f7 48%, transparent);
+  background: linear-gradient(
+    135deg,
+    color-mix(in oklab, #38bdf8 8%, hsl(var(--card))),
+    color-mix(in oklab, #a855f7 8%, hsl(var(--card)))
+  );
+}
+
+.agent-info-item-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.agent-info-item-top strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.agent-info-status {
+  font-size: 10px;
+  color: hsl(var(--muted-foreground));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.agent-info-status.is-active {
+  color: #a855f7;
+  font-weight: 600;
+}
+
+.agent-info-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+}
+
+.agent-info-item-meta code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: hsl(var(--secondary));
+  color: hsl(var(--foreground));
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.agent-info-shell {
+  font-size: 10px;
+  color: hsl(var(--muted-foreground));
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-info-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.agent-info-item-actions button {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 5px;
+  border: 1px solid hsl(var(--border));
+  background: hsl(var(--card));
+  color: hsl(var(--foreground));
+  font-size: 10.5px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.agent-info-item-actions button:hover {
+  border-color: hsl(var(--primary) / 0.5);
+  background: hsl(var(--primary) / 0.1);
+  color: hsl(var(--primary));
 }
 
 .session-agent-row.is-active {

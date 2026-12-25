@@ -2,6 +2,17 @@
 
 本文件记录 `ssh-mcp` 各桌面端与服务端版本的主要功能更新与问题修复。
 
+## v2.8.6 (2026-12-26)
+
+### 新增与优化 (Multi-Agent Presence & Info Popover)
+- **支持多 Agent 并发追踪与展示**：
+  - 后端 `src/server.ts` 将活跃状态升级为 `sessionId / shellId -> Map<clientName, AgentActivitySnapshot>` 按客户端分桶存储，避免多个 Agent（如 Claude Code 与 Codex）同时操作同一台服务器时互相覆盖；TTL 延长至 60 秒。
+  - 左侧服务器卡片底部紧凑显示领头 Agent，多于 1 个时显示 `+N` 角标；终端工具栏同步显示 `+N`。
+- **点击 Agent 活跃条弹出详情信息卡片**：
+  - 点击服务器卡片底部的 AI 活跃条，智能锚定弹出信息卡片（支持点击外部或 `Esc` 收起），列出当前该节点所有活跃/近期活跃的 Agent、状态（执行中 / N 秒前）、最近工具名、`shellId`，并提供「查看终端」与「查看审计」一键跳转按钮。
+- **细节修复**：
+  - 收紧选中服务器卡片 hover 时右上角编辑/删除按钮的背景遮罩过渡，减少对 IP 文字的模糊遮挡。
+
 ## v2.8.5 (2026-12-26)
 
 ### 视觉与排版优化 (Aurora AI Glow & Card Polish)

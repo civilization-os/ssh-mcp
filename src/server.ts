@@ -84,9 +84,9 @@ interface AgentActivitySnapshot {
   updatedAt: number;
 }
 
-const agentActivityBySession = new Map<string, AgentActivitySnapshot>();
-const agentActivityByShell = new Map<string, AgentActivitySnapshot>();
-const AGENT_SESSION_TTL_MS = 45_000;
+const agentActivityBySession = new Map<string, Map<string, AgentActivitySnapshot>>();
+const agentActivityByShell = new Map<string, Map<string, AgentActivitySnapshot>>();
+const AGENT_SESSION_TTL_MS = 60_000;
 const AGENT_SHELL_TTL_MS = 10_000;
 
 function normalizeAgentClientName(raw: unknown): string {
@@ -97,31 +97,64 @@ function normalizeAgentClientName(raw: unknown): string {
 
 function recordAgentActivity(event: AgentActivitySnapshot): void {
   if (event.sessionId) {
-    agentActivityBySession.set(event.sessionId, event);
+    let bucket = agentActivityBySession.get(event.sessionId);
+    if (!bucket) {
+      bucket = new Map();
+      agentActivityBySession.set(event.sessionId, bucket);
+    }
+    bucket.set(event.clientName, event);
   }
   if (event.shellId) {
-    agentActivityByShell.set(event.shellId, event);
+    let bucket = agentActivityByShell.get(event.shellId);
+    if (!bucket) {
+      bucket = new Map();
+      agentActivityByShell.set(event.shellId, bucket);
+    }
+    bucket.set(event.clientName, event);
   }
   globalEvents.emit("agent_activity", event);
 }
 
+function sortAgents(list: AgentActivitySnapshot[]): AgentActivitySnapshot[] {
+  return list.sort((a, b) => {
+    if (a.active !== b.active) return a.active ? -1 : 1;
+    return b.updatedAt - a.updatedAt;
+  });
+}
+
 function getLiveAgentActivity(): {
-  bySession: Record<string, AgentActivitySnapshot>;
-  byShell: Record<string, AgentActivitySnapshot>;
+  bySession: Record<string, AgentActivitySnapshot[]>;
+  byShell: Record<string, AgentActivitySnapshot[]>;
 } {
   const now = Date.now();
-  const bySession: Record<string, AgentActivitySnapshot> = {};
-  const byShell: Record<string, AgentActivitySnapshot> = {};
-  for (const [id, entry] of agentActivityBySession.entries()) {
-    if (entry.active || now - entry.updatedAt <= AGENT_SESSION_TTL_MS) {
-      bySession[id] = entry;
+  const bySession: Record<string, AgentActivitySnapshot[]> = {};
+  const byShell: Record<string, AgentActivitySnapshot[]> = {};
+  for (const [id, bucket] of agentActivityBySession.entries()) {
+    const alive: AgentActivitySnapshot[] = [];
+    for (const [client, entry] of bucket.entries()) {
+      if (entry.active || now - entry.updatedAt <= AGENT_SESSION_TTL_MS) {
+        alive.push(entry);
+      } else {
+        bucket.delete(client);
+      }
+    }
+    if (alive.length > 0) {
+      bySession[id] = sortAgents(alive);
     } else {
       agentActivityBySession.delete(id);
     }
   }
-  for (const [id, entry] of agentActivityByShell.entries()) {
-    if (entry.active || now - entry.updatedAt <= AGENT_SHELL_TTL_MS) {
-      byShell[id] = entry;
+  for (const [id, bucket] of agentActivityByShell.entries()) {
+    const alive: AgentActivitySnapshot[] = [];
+    for (const [client, entry] of bucket.entries()) {
+      if (entry.active || now - entry.updatedAt <= AGENT_SHELL_TTL_MS) {
+        alive.push(entry);
+      } else {
+        bucket.delete(client);
+      }
+    }
+    if (alive.length > 0) {
+      byShell[id] = sortAgents(alive);
     } else {
       agentActivityByShell.delete(id);
     }
@@ -216,7 +249,7 @@ function sanitizeUploadFilename(rawFilename: string | undefined): string {
   return base;
 }
 
-let SERVER_VERSION = "2.8.5";
+let SERVER_VERSION = "2.8.6";
 try {
   const pkgPath = path.join(__dirname, "..", "package.json");
   const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8"));
