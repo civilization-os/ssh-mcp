@@ -55,6 +55,14 @@ describe("MCP handlers", () => {
       deleteGroupAndUnassignSessions: vi.fn(),
       reconnectSessionById: vi.fn(),
     }));
+    vi.doMock("../snippets.js", () => ({
+      createSnippet: vi.fn(),
+      updateSnippet: vi.fn(),
+      deleteSnippet: vi.fn(),
+      listSnippets: vi.fn(() => []),
+      normalizeSnippetScope: (v: unknown, fb = "global") => (v === "group" || v === "session" || v === "global" ? v : fb),
+      extractSnippetVariables: () => [],
+    }));
     vi.doMock("./shell.js", () => ({
       handleShellCreate: vi.fn(),
       handleShellWrite: vi.fn(),
@@ -73,6 +81,7 @@ describe("MCP handlers", () => {
       "mcp://ssh/sessions",
       "mcp://ssh/groups",
       "mcp://ssh/shells",
+      "mcp://ssh/snippets",
       "mcp://ssh/group/grp-1",
       "mcp://ssh/session/sess-1/context",
       "mcp://ssh/shell/sh-1/output",
@@ -235,6 +244,14 @@ describe("MCP handlers", () => {
       content: [{ type: "text", text: "No active interactive shells for session 'sess-1'" }],
     });
 
+    vi.doMock("../snippets.js", () => ({
+      createSnippet: vi.fn(),
+      updateSnippet: vi.fn(),
+      deleteSnippet: vi.fn(),
+      listSnippets: vi.fn(() => []),
+      normalizeSnippetScope: (v: unknown, fb = "global") => (v === "group" || v === "session" || v === "global" ? v : fb),
+      extractSnippetVariables: () => [],
+    }));
     vi.doMock("./shell.js", () => ({
       handleShellCreate,
       handleShellWrite: vi.fn(),
@@ -256,5 +273,123 @@ describe("MCP handlers", () => {
 
     await handleMcpToolCall("ssh_shell_list", { sessionId: "sess-1" }, 12222);
     expect(handleShellList).toHaveBeenCalledWith({ sessionId: "sess-1" });
+  });
+
+  it("supports AI snippet CRUD and exposes effectiveSnippets in session context", async () => {
+    const createSnippet = vi.fn((input: any, actor: string) => ({
+      id: "snp-ai-1",
+      label: input.label || input.cmd,
+      cmd: input.cmd,
+      description: input.description,
+      scope: input.scope,
+      scopeId: input.scopeId,
+      tags: input.tags,
+      pinned: Boolean(input.pinned),
+      updatedBy: actor,
+      createdAt: 1,
+      updatedAt: 1,
+    }));
+    const updateSnippet = vi.fn((id: string, patch: any, actor: string) => ({
+      id,
+      label: patch.label || "updated",
+      cmd: patch.cmd || "echo hi",
+      scope: "group",
+      scopeId: "grp-1",
+      pinned: Boolean(patch.pinned),
+      updatedBy: actor,
+      createdAt: 1,
+      updatedAt: 2,
+    }));
+    const deleteSnippet = vi.fn(() => true);
+    const listSnippets = vi.fn(() => [
+      {
+        id: "snp-ai-1",
+        label: "tail-api",
+        cmd: "tail -n {{lines:50}} /var/log/api.log",
+        scope: "group",
+        scopeId: "grp-1",
+        updatedBy: "ai",
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ]);
+
+    vi.doMock("../snippets.js", () => ({
+      createSnippet,
+      updateSnippet,
+      deleteSnippet,
+      listSnippets,
+      normalizeSnippetScope: (v: unknown, fb = "global") => (v === "group" || v === "session" || v === "global" ? v : fb),
+      extractSnippetVariables: (cmd: string) => (cmd.includes("{{lines:50}}") ? [{ name: "lines", defaultValue: "50" }] : []),
+    }));
+    vi.doMock("../session.js", () => ({
+      createSession: vi.fn(),
+      disconnectSession: vi.fn(),
+      listSessions: vi.fn(() => []),
+      listGroupsWithMembers: vi.fn(() => []),
+      getGroupWithMembers: vi.fn(),
+      getSessionEffectiveContext: vi.fn((sid: string) => ({
+        session: { id: sid, label: "app-01" },
+        group: { id: "grp-1", name: "Prod", environment: "prod" },
+        siblings: [],
+        mergedMetadata: {},
+      })),
+      updateSessionContext: vi.fn(),
+      assignGroupMembers: vi.fn(),
+      deleteGroupAndUnassignSessions: vi.fn(),
+      reconnectSessionById: vi.fn(),
+    }));
+    vi.doMock("./shell.js", () => ({
+      handleShellCreate: vi.fn(),
+      handleShellWrite: vi.fn(),
+      handleShellRead: vi.fn(),
+      handleShellResize: vi.fn(),
+      handleShellClose: vi.fn(),
+      handleShellList: vi.fn(),
+      cleanShellsBySession: vi.fn(),
+      listActiveShells: vi.fn(() => []),
+    }));
+
+    const { handleMcpToolCall, handleMcpReadResource } = await import("./mcp.js");
+
+    const ctxRes = await handleMcpReadResource("mcp://ssh/session/sess-1/context");
+    expect(ctxRes.contents[0].text).toContain("effectiveSnippets");
+    expect(ctxRes.contents[0].text).toContain("tail-api");
+
+    const sessSnippetsRes = await handleMcpReadResource("mcp://ssh/session/sess-1/snippets");
+    expect(sessSnippetsRes.contents[0].text).toContain("lines");
+
+    const createdRes = await handleMcpToolCall(
+      "ssh_snippet_create",
+      {
+        label: "tail-api",
+        cmd: "tail -n {{lines:50}} /var/log/api.log",
+        scope: "group",
+        sessionId: "sess-1",
+      },
+      12222
+    );
+    expect(createSnippet).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: "group", scopeId: "grp-1" }),
+      "ai"
+    );
+    expect(createdRes.content[0].text).toContain("snp-ai-1");
+
+    const listedRes = await handleMcpToolCall("ssh_snippets", { sessionId: "sess-1" }, 12222);
+    expect(listSnippets).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: "sess-1", groupId: "grp-1" })
+    );
+    expect(listedRes.content[0].text).toContain("tail-api");
+
+    await handleMcpToolCall("ssh_snippet_update", { id: "snp-ai-1", label: "tail-api-v2", pinned: true }, 12222);
+    expect(updateSnippet).toHaveBeenCalledWith(
+      "snp-ai-1",
+      expect.objectContaining({ label: "tail-api-v2", pinned: true }),
+      "ai"
+    );
+
+    const deletedRes = await handleMcpToolCall("ssh_snippet_delete", { id: "snp-ai-1" }, 12222);
+    expect(deleteSnippet).toHaveBeenCalledWith("snp-ai-1");
+    expect(deletedRes.content[0].text).toContain("deleted");
   });
 });

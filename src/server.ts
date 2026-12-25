@@ -25,6 +25,18 @@ import {
   rollbackSessionContextToHistory,
 } from "./session.js";
 import { createGroup, rollbackGroupToHistory, updateGroup } from "./groups.js";
+import {
+  createSnippet,
+  deleteSnippet,
+  extractSnippetVariables,
+  getSnippet,
+  importSnippets,
+  listSnippets,
+  normalizeSnippetScope,
+  recordSnippetUse,
+  resetGlobalSnippets,
+  updateSnippet,
+} from "./snippets.js";
 import { clearAuditEntries, queryAuditEntries, recordAuditEntry, type AuditCategory } from "./audit.js";
 import { listContextHistory } from "./contextHistory.js";
 import {
@@ -150,7 +162,7 @@ function sanitizeUploadFilename(rawFilename: string | undefined): string {
   return base;
 }
 
-let SERVER_VERSION = "2.7.1";
+let SERVER_VERSION = "2.8.0";
 try {
   const pkgPath = path.join(__dirname, "..", "package.json");
   const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8"));
@@ -353,12 +365,14 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
       const onShellsChanged = () => sendEvent("shells_changed", {});
       const onSftpChanged = (data: any) => sendEvent("sftp_changed", data);
       const onAuditChanged = (data: any) => sendEvent("audit_changed", data);
+      const onSnippetsChanged = () => sendEvent("snippets_changed", {});
 
       globalEvents.on("sessions_changed", onSessionsChanged);
       globalEvents.on("groups_changed", onGroupsChanged);
       globalEvents.on("shells_changed", onShellsChanged);
       globalEvents.on("sftp_changed", onSftpChanged);
       globalEvents.on("audit_changed", onAuditChanged);
+      globalEvents.on("snippets_changed", onSnippetsChanged);
 
       req.on("close", () => {
         globalEvents.off("sessions_changed", onSessionsChanged);
@@ -366,6 +380,7 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
         globalEvents.off("shells_changed", onShellsChanged);
         globalEvents.off("sftp_changed", onSftpChanged);
         globalEvents.off("audit_changed", onAuditChanged);
+        globalEvents.off("snippets_changed", onSnippetsChanged);
       });
       return;
     }
@@ -540,6 +555,134 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
       const removed = removeKnownHost(host);
       res.writeHead(removed ? 200 : 404, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ removed, host }));
+      return;
+    }
+
+    // ======== Quick Snippets REST Routes (Human-AI shared) ========
+    if (url.pathname === "/api/snippets" && req.method === "GET") {
+      const scopeParam = url.searchParams.get("scope");
+      const scopeIdParam = url.searchParams.get("scopeId") || undefined;
+      const sessionIdParam = url.searchParams.get("sessionId") || undefined;
+      let groupIdParam = url.searchParams.get("groupId") || undefined;
+      if (!groupIdParam && sessionIdParam) {
+        groupIdParam = getSession(sessionIdParam)?.groupId;
+      }
+      const includeGlobalParam = url.searchParams.get("includeGlobal");
+      const items = listSnippets({
+        scope: scopeParam ? normalizeSnippetScope(scopeParam) : undefined,
+        scopeId: scopeIdParam,
+        sessionId: sessionIdParam,
+        groupId: groupIdParam,
+        includeGlobal: includeGlobalParam === null ? undefined : includeGlobalParam !== "false",
+        query: url.searchParams.get("q") || undefined,
+        tag: url.searchParams.get("tag") || undefined,
+      }).map(item => ({
+        ...item,
+        variables: extractSnippetVariables(item.cmd),
+      }));
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(items));
+      return;
+    }
+
+    if (url.pathname === "/api/snippets" && req.method === "POST") {
+      try {
+        const payload = await readJsonBody<any>(req, 128 * 1024);
+        const created = createSnippet(payload, "human");
+        res.writeHead(201, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ...created, variables: extractSnippetVariables(created.cmd) }));
+      } catch (err: any) {
+        const status = err instanceof RequestBodyError ? err.statusCode : 400;
+        res.writeHead(status, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: err.message }));
+      }
+      return;
+    }
+
+    if (url.pathname === "/api/snippets/import" && req.method === "POST") {
+      try {
+        const payload = await readJsonBody<{ items?: unknown }>(req, 512 * 1024);
+        if (!Array.isArray(payload.items)) {
+          throw new RequestBodyError("items must be an array", 400);
+        }
+        const result = importSnippets(payload.items, "human");
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({
+          ...result,
+          items: result.items.map(item => ({ ...item, variables: extractSnippetVariables(item.cmd) })),
+        }));
+      } catch (err: any) {
+        const status = err instanceof RequestBodyError ? err.statusCode : 400;
+        res.writeHead(status, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: err.message }));
+      }
+      return;
+    }
+
+    if (url.pathname === "/api/snippets/reset-global" && req.method === "POST") {
+      const items = resetGlobalSnippets("human").map(item => ({
+        ...item,
+        variables: extractSnippetVariables(item.cmd),
+      }));
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(items));
+      return;
+    }
+
+    const snippetUseMatch = url.pathname.match(/^\/api\/snippets\/([^\/]+)\/use$/);
+    if (snippetUseMatch && req.method === "POST") {
+      const snippetId = decodeURIComponent(snippetUseMatch[1]);
+      const updated = recordSnippetUse(snippetId);
+      if (!updated) {
+        res.writeHead(404, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: `Snippet '${snippetId}' not found` }));
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ...updated, variables: extractSnippetVariables(updated.cmd) }));
+      return;
+    }
+
+    const snippetItemMatch = url.pathname.match(/^\/api\/snippets\/([^\/]+)$/);
+    if (snippetItemMatch && req.method === "GET") {
+      const snippetId = decodeURIComponent(snippetItemMatch[1]);
+      const found = getSnippet(snippetId);
+      if (!found) {
+        res.writeHead(404, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: `Snippet '${snippetId}' not found` }));
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ...found, variables: extractSnippetVariables(found.cmd) }));
+      return;
+    }
+
+    if (snippetItemMatch && req.method === "PUT") {
+      const snippetId = decodeURIComponent(snippetItemMatch[1]);
+      try {
+        const payload = await readJsonBody<any>(req, 128 * 1024);
+        const updated = updateSnippet(snippetId, payload, "human");
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ...updated, variables: extractSnippetVariables(updated.cmd) }));
+      } catch (err: any) {
+        const isNotFound = typeof err?.message === "string" && err.message.includes("not found");
+        const status = err instanceof RequestBodyError ? err.statusCode : (isNotFound ? 404 : 400);
+        res.writeHead(status, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: err.message }));
+      }
+      return;
+    }
+
+    if (snippetItemMatch && req.method === "DELETE") {
+      const snippetId = decodeURIComponent(snippetItemMatch[1]);
+      const deleted = deleteSnippet(snippetId);
+      if (!deleted) {
+        res.writeHead(404, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: `Snippet '${snippetId}' not found` }));
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ success: true, id: snippetId }));
       return;
     }
 

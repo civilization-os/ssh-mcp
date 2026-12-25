@@ -44,6 +44,27 @@ export interface EnvironmentGroup {
   updatedBy: ContextActor;
 }
 
+// --- Quick Snippets (Human-AI shared) ---
+
+export const SNIPPET_SCOPES = ["global", "group", "session"] as const;
+export type SnippetScope = (typeof SNIPPET_SCOPES)[number];
+
+export interface QuickSnippet {
+  id: string;
+  label: string;
+  cmd: string;
+  description?: string;
+  scope: SnippetScope;
+  scopeId?: string;
+  tags?: string[];
+  pinned?: boolean;
+  useCount?: number;
+  lastUsedAt?: number;
+  createdAt: number;
+  updatedAt: number;
+  updatedBy: ContextActor;
+}
+
 // --- Session ---
 
 export interface Session {
@@ -124,6 +145,43 @@ export interface SshSessionContextUpdateArgs {
   tags?: string[] | null;
   metadata?: Record<string, string | null> | null;
   replaceMetadata?: boolean;
+}
+
+export interface SshSnippetsArgs {
+  sessionId?: string;
+  groupId?: string;
+  scope?: SnippetScope;
+  scopeId?: string;
+  query?: string;
+  tag?: string;
+  includeGlobal?: boolean;
+}
+
+export interface SshSnippetCreateArgs {
+  label?: string;
+  cmd: string;
+  description?: string;
+  scope?: SnippetScope;
+  scopeId?: string;
+  sessionId?: string;
+  groupId?: string;
+  tags?: string[];
+  pinned?: boolean;
+}
+
+export interface SshSnippetUpdateArgs {
+  id: string;
+  label?: string | null;
+  cmd?: string;
+  description?: string | null;
+  scope?: SnippetScope;
+  scopeId?: string | null;
+  tags?: string[] | null;
+  pinned?: boolean;
+}
+
+export interface SshSnippetDeleteArgs {
+  id: string;
 }
 
 export interface SshDisconnectArgs {
@@ -514,6 +572,23 @@ export function validateSshSessionContextGetArgs(args: unknown): args is SshSess
 
 export function validateSshSessionContextUpdateArgs(args: unknown): args is SshSessionContextUpdateArgs {
   return isRecord(args) && typeof args.sessionId === "string" && args.sessionId.trim().length > 0;
+}
+
+export function validateSshSnippetsArgs(args: unknown): args is SshSnippetsArgs {
+  if (args === undefined || args === null) return true;
+  return isRecord(args);
+}
+
+export function validateSshSnippetCreateArgs(args: unknown): args is SshSnippetCreateArgs {
+  return isRecord(args) && typeof args.cmd === "string" && args.cmd.trim().length > 0;
+}
+
+export function validateSshSnippetUpdateArgs(args: unknown): args is SshSnippetUpdateArgs {
+  return isRecord(args) && typeof args.id === "string" && args.id.trim().length > 0;
+}
+
+export function validateSshSnippetDeleteArgs(args: unknown): args is SshSnippetDeleteArgs {
+  return isRecord(args) && typeof args.id === "string" && args.id.trim().length > 0;
 }
 
 

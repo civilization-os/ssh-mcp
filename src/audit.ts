@@ -55,6 +55,7 @@ const READ_ONLY_TOOLS = new Set<string>([
   "ssh_groups",
   "ssh_group_get",
   "ssh_session_context_get",
+  "ssh_snippets",
   "ssh_file_read",
   "ssh_file_list",
   "ssh_file_stat",
@@ -149,7 +150,7 @@ export function classifyAuditTool(tool: string): { category: AuditCategory; read
   const readOnly = READ_ONLY_TOOLS.has(tool);
   if (tool.startsWith("ssh_shell")) return { category: "shell", readOnly };
   if (tool.startsWith("ssh_file")) return { category: "file", readOnly };
-  if (tool.startsWith("ssh_group") || tool.startsWith("ssh_session_context")) return { category: "context", readOnly };
+  if (tool.startsWith("ssh_group") || tool.startsWith("ssh_session_context") || tool.startsWith("ssh_snippet")) return { category: "context", readOnly };
   if (tool === "ssh_connect" || tool === "ssh_disconnect" || tool === "ssh_sessions") return { category: "session", readOnly };
   if (tool === "ssh_sysinfo" || tool === "ssh_processes" || tool === "ssh_disk_usage" || tool === "ssh_proc_info") {
     return { category: "system", readOnly };
@@ -290,6 +291,18 @@ function buildAuditSummary(tool: string, args: any, resolved: { sessionId?: stri
       return `Delete group ${a.groupId || "?"}`;
     case "ssh_session_context_update":
       return `Update context for ${a.sessionId || "?"}`;
+    case "ssh_snippets":
+      return a.sessionId
+        ? `List snippets for ${a.sessionId}`
+        : a.groupId
+          ? `List snippets for group ${a.groupId}`
+          : "List quick snippets";
+    case "ssh_snippet_create":
+      return `Create snippet ${a.label || truncateText(String(a.cmd || "?"), 40)} [${a.scope || "global"}]`;
+    case "ssh_snippet_update":
+      return `Update snippet ${a.id || "?"}`;
+    case "ssh_snippet_delete":
+      return `Delete snippet ${a.id || "?"}`;
     case "ssh_proc_info":
       return `Inspect PID ${a.pid ?? "?"}`;
     default:

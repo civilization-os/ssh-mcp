@@ -2,6 +2,25 @@
 
 本文件记录 `ssh-mcp` 各桌面端与服务端版本的主要功能更新与问题修复。
 
+## v2.8.0 (2026-12-25)
+
+### 新增与优化 (Features & Improvements)
+- **人机共享快捷命令系统（AI 实时可见与协同管理）**：
+  - 新增 `src/snippets.ts` 后端持久化存储（原子写入 `snippets.json` 并加入 `.gitignore`），并在删除会话或环境分组时自动清理关联快捷命令。
+  - 新增 `/api/snippets` 增删改查、`/api/snippets/import`、`/api/snippets/reset-global` 与 `/api/snippets/:id/use` REST 接口，并通过 SSE `snippets_changed` 实时同步至桌面端 UI。
+  - 新增 MCP 工具 `ssh_snippets`、`ssh_snippet_create`、`ssh_snippet_update`、`ssh_snippet_delete`，以及资源 `mcp://ssh/snippets` 和模板 `mcp://ssh/session/{sessionId}/snippets`。
+  - 上下文自动聚合：`ssh_session_context_get` / `mcp://ssh/session/{sessionId}/context` 直接返回 `effectiveSnippets`，`ssh_group_get` / `mcp://ssh/group/{groupId}` 返回该环境的 `snippets`，`ssh_connect` 输出中也会提示当前会话/环境已配置的快捷命令摘要。
+  - 审计时间线新增快捷命令分类（`ssh_snippets` 归为只读，`ssh_snippet_*` 归入 `context` 分类）。
+- **终端快捷命令栏与命令面板体验升级**：
+  - 支持将旧版浏览器 `localStorage` 自定义快捷命令一次性无感迁移至后端。
+  - 新增实时关键字搜索、作用域筛选（`全部 / 全局 / 环境 / 会话`）与展开状态记忆。
+  - 支持**编辑、置顶排序、仅填入终端不回车、二次确认删除**，并新增说明（`description`）、标签（`tags`）、使用次数统计与 `AI` 来源徽标。
+  - 支持 `{{变量}}` / `{{变量:默认值}}` **动态参数模板**，点击后弹出参数填写条并实时预览最终命令，可选立即执行或仅填入终端。
+  - 命令输入框旁新增「存为快捷命令」一键保存按钮，工具栏支持导入/导出 JSON。
+  - 全局 `Ctrl+K` 快速命令面板集成当前会话生效的快捷命令（置顶优先），回车可直接执行或唤起参数填写条。
+- **测试覆盖**：
+  - 新增 `src/snippets.test.ts` 并扩展 `src/handlers/mcp.test.ts`（隔离 mock，避免污染工作区），总测试通过数提升至 176 个。
+
 ## v2.7.1 (2026-12-24)
 
 ### 问题修复与优化 (Fixes & Improvements)

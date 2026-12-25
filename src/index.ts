@@ -30,9 +30,9 @@ function readPackageVersion(): string {
     const __dirname = path.dirname(fileURLToPath(import.meta.url));
     const pkgPath = path.join(__dirname, "..", "package.json");
     const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8")) as { version?: string };
-    return pkg.version || "2.7.1";
+    return pkg.version || "2.8.0";
   } catch {
-    return "2.7.1";
+    return "2.8.0";
   }
 }
 
@@ -70,7 +70,13 @@ server.setRequestHandler(ListResourceTemplatesRequestSchema, async () => {
       {
         uriTemplate: "mcp://ssh/session/{sessionId}/context",
         name: "Effective Session Context",
-        description: "Combined parent environment group dossier, node-specific notes/metadata, and sibling servers for a session",
+        description: "Combined parent environment group dossier, node-specific notes/metadata, sibling servers, and effective quick snippets for a session",
+        mimeType: "application/json",
+      },
+      {
+        uriTemplate: "mcp://ssh/session/{sessionId}/snippets",
+        name: "Effective Session Quick Snippets",
+        description: "All quick command snippets effective for a session (global, parent environment group, and session-scoped) including template variables",
         mimeType: "application/json",
       },
       {
@@ -295,6 +301,70 @@ const TOOL_CATALOG = [
           replaceMetadata: { type: "boolean", description: "If true, replace entire node metadata map instead of merging (default: false)" },
         },
         required: ["sessionId"],
+      },
+    },
+    {
+      name: "ssh_snippets",
+      description: "List quick command snippets configured by the user or AI. When sessionId is provided, returns all effective snippets for that session (global + its environment group + session-specific), including any {{var}} or {{var:default}} template variables.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          sessionId: { type: "string", description: "Optional SSH session ID to list effective snippets (global + parent group + session)" },
+          groupId: { type: "string", description: "Optional environment group ID to include group-scoped snippets" },
+          scope: { type: "string", enum: ["global", "group", "session"], description: "Filter by exact snippet scope" },
+          scopeId: { type: "string", description: "Optional exact scopeId (groupId or sessionId) when filtering by group/session scope" },
+          includeGlobal: { type: "boolean", description: "Whether to include global snippets when filtering by sessionId/groupId (default: true)" },
+          query: { type: "string", description: "Optional case-insensitive keyword filter matching label, cmd, description, or tags" },
+          tag: { type: "string", description: "Optional exact tag filter" },
+        },
+      },
+    },
+    {
+      name: "ssh_snippet_create",
+      description: "Create a quick command snippet visible immediately in the Desktop terminal quick bar and Ctrl+K command palette. Supports {{var}} and {{var:default}} placeholders for reusable parameterized commands.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          label: { type: "string", description: "Short display name (defaults to cmd if omitted)" },
+          cmd: { type: "string", description: "Shell command template (supports {{var}} or {{var:default}} placeholders)" },
+          description: { type: "string", description: "Optional short explanation or usage note" },
+          scope: { type: "string", enum: ["global", "group", "session"], description: "Snippet scope (default: global)" },
+          scopeId: { type: "string", description: "Required when scope is 'group' or 'session' (groupId or sessionId)" },
+          sessionId: { type: "string", description: "Convenience alias: automatically binds scopeId when scope is 'session', or resolves its groupId when scope is 'group'" },
+          groupId: { type: "string", description: "Convenience alias for scopeId when scope is 'group'" },
+          tags: { type: "array", items: { type: "string" }, description: "Optional tags (e.g. ['docker', 'logs'])" },
+          pinned: { type: "boolean", description: "Pin this snippet to the front of the quick bar (default: false)" },
+        },
+        required: ["cmd"],
+      },
+    },
+    {
+      name: "ssh_snippet_update",
+      description: "Update an existing quick command snippet (label, command, description, scope, tags, pinned). Syncs live with the Desktop UI.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          id: { type: "string", description: "Snippet ID to update" },
+          label: { type: ["string", "null"], description: "Updated display label (null falls back to cmd)" },
+          cmd: { type: "string", description: "Updated shell command template" },
+          description: { type: ["string", "null"], description: "Updated description (null to clear)" },
+          scope: { type: "string", enum: ["global", "group", "session"], description: "Updated snippet scope" },
+          scopeId: { type: ["string", "null"], description: "Updated groupId/sessionId (null clears when switching to global)" },
+          tags: { type: ["array", "null"], items: { type: "string" }, description: "Replace tags (null to clear)" },
+          pinned: { type: "boolean", description: "Whether to pin this snippet to the front" },
+        },
+        required: ["id"],
+      },
+    },
+    {
+      name: "ssh_snippet_delete",
+      description: "Delete a quick command snippet by ID. Syncs live with the Desktop UI.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          id: { type: "string", description: "Snippet ID to delete" },
+        },
+        required: ["id"],
       },
     },
     {

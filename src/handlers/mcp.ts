@@ -17,6 +17,14 @@ import {
 } from "../session.js";
 import { createGroup, updateGroup } from "../groups.js";
 import {
+  createSnippet,
+  deleteSnippet,
+  extractSnippetVariables,
+  listSnippets,
+  normalizeSnippetScope,
+  updateSnippet,
+} from "../snippets.js";
+import {
   handleReadFile,
   handleWriteFile,
   handleUploadFile,
@@ -73,6 +81,10 @@ import {
   validateSshGroupDeleteArgs,
   validateSshSessionContextGetArgs,
   validateSshSessionContextUpdateArgs,
+  validateSshSnippetsArgs,
+  validateSshSnippetCreateArgs,
+  validateSshSnippetUpdateArgs,
+  validateSshSnippetDeleteArgs,
 } from "../types.js";
 
 // === Resources Handling ===
@@ -99,6 +111,12 @@ export async function handleMcpListResources() {
       uri: "mcp://ssh/shells",
       name: "Active Interactive Shells",
       description: "List of all active PTY shell sessions and their status",
+      mimeType: "application/json",
+    },
+    {
+      uri: "mcp://ssh/snippets",
+      name: "Quick Command Snippets",
+      description: "All human/AI configured quick command snippets (global, environment group, and session scoped) including template variables",
       mimeType: "application/json",
     }
   ];
@@ -167,6 +185,45 @@ export async function handleMcpReadResource(uri: string) {
     };
   }
 
+  if (uri === "mcp://ssh/snippets") {
+    const items = listSnippets().map(item => ({
+      ...item,
+      variables: extractSnippetVariables(item.cmd),
+    }));
+    return {
+      contents: [{
+        uri,
+        mimeType: "application/json",
+        text: JSON.stringify(items, null, 2),
+      }],
+    };
+  }
+
+  const sessionSnippetsMatch = uri.match(/^mcp:\/\/ssh\/session\/([^/]+)\/snippets$/);
+  if (sessionSnippetsMatch) {
+    const sessionId = decodeURIComponent(sessionSnippetsMatch[1]);
+    try {
+      const ctx = getSessionEffectiveContext(sessionId);
+      const items = listSnippets({
+        sessionId,
+        groupId: ctx.group?.id,
+        includeGlobal: true,
+      }).map(item => ({
+        ...item,
+        variables: extractSnippetVariables(item.cmd),
+      }));
+      return {
+        contents: [{
+          uri,
+          mimeType: "application/json",
+          text: JSON.stringify(items, null, 2),
+        }],
+      };
+    } catch (err: any) {
+      throw new McpError(ErrorCode.InvalidParams, err?.message || `Session not found: ${sessionId}`);
+    }
+  }
+
   const groupMatch = uri.match(/^mcp:\/\/ssh\/group\/([^/]+)$/);
   if (groupMatch) {
     const groupId = decodeURIComponent(groupMatch[1]);
@@ -174,11 +231,15 @@ export async function handleMcpReadResource(uri: string) {
     if (!group) {
       throw new McpError(ErrorCode.InvalidParams, `Environment group not found: ${groupId}`);
     }
+    const groupSnippets = listSnippets({ scope: "group", scopeId: groupId }).map(item => ({
+      ...item,
+      variables: extractSnippetVariables(item.cmd),
+    }));
     return {
       contents: [{
         uri,
         mimeType: "application/json",
-        text: JSON.stringify(group, null, 2),
+        text: JSON.stringify({ ...group, snippets: groupSnippets }, null, 2),
       }],
     };
   }
@@ -188,11 +249,19 @@ export async function handleMcpReadResource(uri: string) {
     const sessionId = decodeURIComponent(sessionContextMatch[1]);
     try {
       const ctx = getSessionEffectiveContext(sessionId);
+      const effectiveSnippets = listSnippets({
+        sessionId,
+        groupId: ctx.group?.id,
+        includeGlobal: true,
+      }).map(item => ({
+        ...item,
+        variables: extractSnippetVariables(item.cmd),
+      }));
       return {
         contents: [{
           uri,
           mimeType: "application/json",
-          text: JSON.stringify(ctx, null, 2),
+          text: JSON.stringify({ ...ctx, effectiveSnippets }, null, 2),
         }],
       };
     } catch (err: any) {
@@ -280,6 +349,14 @@ export async function handleMcpToolCall(name: string, args: any, globalHttpPort:
         if (effective.siblings.length > 0) {
           lines.push(`  Siblings in group: ${effective.siblings.map(s => `${s.label}${s.role ? ` (${s.role})` : ""} [${s.id}]`).join(", ")}`);
         }
+        const scopedSnippets = listSnippets({
+          sessionId: session.id,
+          groupId: effective.group?.id,
+          includeGlobal: false,
+        });
+        if (scopedSnippets.length > 0) {
+          lines.push(`  Quick snippets (${scopedSnippets.length} scoped): ${scopedSnippets.slice(0, 8).map(s => `${s.label} [${s.scope}]`).join(", ")}${scopedSnippets.length > 8 ? ` (+${scopedSnippets.length - 8} more)` : ""} — call ssh_snippets for full commands`);
+        }
 
         return {
           content: [{
@@ -340,10 +417,14 @@ export async function handleMcpToolCall(name: string, args: any, globalHttpPort:
         if (!group) {
           throw new McpError(ErrorCode.InvalidParams, `Environment group '${args.groupId}' not found`);
         }
+        const groupSnippets = listSnippets({ scope: "group", scopeId: args.groupId }).map(item => ({
+          ...item,
+          variables: extractSnippetVariables(item.cmd),
+        }));
         return {
           content: [{
             type: "text",
-            text: JSON.stringify(group, null, 2),
+            text: JSON.stringify({ ...group, snippets: groupSnippets }, null, 2),
           }],
         };
       }
@@ -429,10 +510,18 @@ export async function handleMcpToolCall(name: string, args: any, globalHttpPort:
           throw new McpError(ErrorCode.InvalidParams, "sessionId is required");
         }
         const ctx = getSessionEffectiveContext(args.sessionId);
+        const effectiveSnippets = listSnippets({
+          sessionId: args.sessionId,
+          groupId: ctx.group?.id,
+          includeGlobal: true,
+        }).map(item => ({
+          ...item,
+          variables: extractSnippetVariables(item.cmd),
+        }));
         return {
           content: [{
             type: "text",
-            text: JSON.stringify(ctx, null, 2),
+            text: JSON.stringify({ ...ctx, effectiveSnippets }, null, 2),
           }],
         };
       }
@@ -455,6 +544,104 @@ export async function handleMcpToolCall(name: string, args: any, globalHttpPort:
           content: [{
             type: "text",
             text: JSON.stringify(updated, null, 2),
+          }],
+        };
+      }
+
+      // Quick Snippets (Human-AI peer parity)
+      case "ssh_snippets": {
+        if (!validateSshSnippetsArgs(args)) {
+          throw new McpError(ErrorCode.InvalidParams, "invalid arguments");
+        }
+        let resolvedGroupId = args?.groupId;
+        if (!resolvedGroupId && args?.sessionId) {
+          try {
+            resolvedGroupId = getSessionEffectiveContext(args.sessionId).group?.id;
+          } catch {
+            // If session not found, still allow explicit sessionId filtering (returns global + matching session snippets)
+          }
+        }
+        const items = listSnippets({
+          scope: args?.scope ? normalizeSnippetScope(args.scope) : undefined,
+          scopeId: args?.scopeId,
+          sessionId: args?.sessionId,
+          groupId: resolvedGroupId,
+          includeGlobal: args?.includeGlobal,
+          query: args?.query,
+          tag: args?.tag,
+        }).map(item => ({
+          ...item,
+          variables: extractSnippetVariables(item.cmd),
+        }));
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify(items, null, 2),
+          }],
+        };
+      }
+
+      case "ssh_snippet_create": {
+        if (!validateSshSnippetCreateArgs(args)) {
+          throw new McpError(ErrorCode.InvalidParams, "cmd is required");
+        }
+        const scope = normalizeSnippetScope(args.scope, args.sessionId ? "session" : args.groupId ? "group" : "global");
+        let scopeId = args.scopeId;
+        if (!scopeId && scope === "session" && args.sessionId) {
+          scopeId = args.sessionId;
+        } else if (!scopeId && scope === "group") {
+          scopeId = args.groupId ?? (args.sessionId ? getSessionEffectiveContext(args.sessionId).group?.id : undefined);
+        }
+        const created = createSnippet({
+          label: args.label,
+          cmd: args.cmd,
+          description: args.description,
+          scope,
+          scopeId,
+          tags: args.tags,
+          pinned: args.pinned,
+        }, "ai");
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({ ...created, variables: extractSnippetVariables(created.cmd) }, null, 2),
+          }],
+        };
+      }
+
+      case "ssh_snippet_update": {
+        if (!validateSshSnippetUpdateArgs(args)) {
+          throw new McpError(ErrorCode.InvalidParams, "id is required");
+        }
+        const updated = updateSnippet(args.id, {
+          label: args.label,
+          cmd: args.cmd,
+          description: args.description,
+          scope: args.scope,
+          scopeId: args.scopeId,
+          tags: args.tags,
+          pinned: args.pinned,
+        }, "ai");
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({ ...updated, variables: extractSnippetVariables(updated.cmd) }, null, 2),
+          }],
+        };
+      }
+
+      case "ssh_snippet_delete": {
+        if (!validateSshSnippetDeleteArgs(args)) {
+          throw new McpError(ErrorCode.InvalidParams, "id is required");
+        }
+        const deleted = deleteSnippet(args.id);
+        if (!deleted) {
+          throw new McpError(ErrorCode.InvalidParams, `Snippet '${args.id}' not found`);
+        }
+        return {
+          content: [{
+            type: "text",
+            text: `Snippet '${args.id}' deleted.`,
           }],
         };
       }

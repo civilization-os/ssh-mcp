@@ -5,24 +5,35 @@ import { SearchAddon, type ISearchOptions } from "@xterm/addon-search";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import {
+  BookmarkPlus,
   Check,
   ChevronDown,
   ChevronUp,
   Copy,
   CornerDownLeft,
+  Download,
   Highlighter,
   Maximize2,
   Minimize2,
+  Pencil,
+  Pin,
   Plus,
   RotateCcw,
   Search,
   SlidersHorizontal,
   Sparkles,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import { translations, type Language } from "./i18n";
 import { getThemePreset, type ThemeId } from "./themes";
+import {
+  extractSnippetVariables,
+  renderSnippetCommand,
+  type QuickSnippet,
+  type SnippetScope,
+} from "./snippetTypes";
 import {
   applyViewportHighlights,
   getHighlightScheme,
@@ -42,37 +53,13 @@ export interface TerminalShellItem {
   keepAlive?: boolean;
 }
 
-type SnippetScope = "global" | "group" | "session";
-
-interface QuickSnippet {
-  id: string;
-  label: string;
-  cmd: string;
-  scope: SnippetScope;
-  scopeId?: string;
-}
-
-const DEFAULT_SNIPPETS: QuickSnippet[] = [
-  { id: "ls", label: "ls -lah", cmd: "ls -lah", scope: "global" },
-  { id: "clear", label: "clear", cmd: "clear", scope: "global" },
-  { id: "top", label: "htop / top", cmd: "top", scope: "global" },
-  { id: "df", label: "df -h", cmd: "df -h", scope: "global" },
-  { id: "free", label: "free -m", cmd: "free -m", scope: "global" },
-  { id: "ps", label: "ps aux", cmd: "ps aux", scope: "global" },
-  { id: "docker", label: "docker ps", cmd: "docker ps", scope: "global" },
-  { id: "ip", label: "ip a", cmd: "ip a", scope: "global" },
-  { id: "ss", label: "netstat / ss", cmd: "netstat -tulnp 2>/dev/null || ss -tulnp", scope: "global" },
-  { id: "git", label: "git status", cmd: "git status", scope: "global" },
-  { id: "exit", label: "exit", cmd: "exit", scope: "global" },
-];
-
 const STORAGE_FONT_SIZE = "ssh-mcp-term-fontsize";
 const STORAGE_AUTO_SCROLL = "ssh-mcp-term-autoscroll";
 const STORAGE_COPY_ON_SELECT = "ssh-mcp-term-copyonselect";
 const STORAGE_RIGHT_CLICK_PASTE = "ssh-mcp-term-rightclickpaste";
 const STORAGE_HIGHLIGHT_SCHEME = "ssh-mcp-term-highlight-scheme";
 const STORAGE_HIGHLIGHT_RULES = "ssh-mcp-term-highlight-rules";
-const STORAGE_SNIPPETS = "ssh-mcp-term-snippets";
+const STORAGE_SHOW_QUICK_CMDS = "ssh-mcp-term-showquickcmds";
 const STORAGE_BACKSPACE_MODE = "ssh-mcp-term-backspacemode";
 
 type BackspaceMode = "del" | "bs";
@@ -154,35 +141,6 @@ function loadStoredBoolean(key: string, fallback: boolean): boolean {
     // ignore storage errors
   }
   return fallback;
-}
-
-function loadStoredSnippets(): QuickSnippet[] {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_SNIPPETS);
-    if (!raw) return DEFAULT_SNIPPETS;
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed)) {
-      const result: QuickSnippet[] = [];
-      for (const item of parsed) {
-        if (!item || typeof item.id !== "string" || typeof item.label !== "string" || typeof item.cmd !== "string") {
-          continue;
-        }
-        const scope: SnippetScope =
-          item.scope === "group" || item.scope === "session" || item.scope === "global"
-            ? item.scope
-            : "global";
-        if (scope === "global") {
-          result.push({ id: item.id, label: item.label, cmd: item.cmd, scope: "global" });
-        } else if (typeof item.scopeId === "string" && item.scopeId.trim().length > 0) {
-          result.push({ id: item.id, label: item.label, cmd: item.cmd, scope, scopeId: item.scopeId });
-        }
-      }
-      return result;
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return DEFAULT_SNIPPETS;
 }
 
 interface PaneStatus {
@@ -826,6 +784,7 @@ const TerminalPane = forwardRef<TerminalPaneHandle, TerminalPaneProps>(function 
 });
 
 export interface TerminalPanelProps {
+  apiBase: string;
   wsBase: string;
   shellId: string;
   lang: Language;
@@ -836,6 +795,10 @@ export interface TerminalPanelProps {
   sessionLabel?: string | null;
   groupId?: string | null;
   groupName?: string | null;
+  snippets: QuickSnippet[];
+  onRefreshSnippets: () => void | Promise<void>;
+  pendingSnippetRun?: { nonce: number; snippet: QuickSnippet; insertOnly?: boolean } | null;
+  onClearPendingSnippetRun?: () => void;
   isTerminalTabActive: boolean;
   onSelectShell: (id: string) => void;
   onCloseShell: (id: string) => void;
@@ -847,6 +810,7 @@ export interface TerminalPanelProps {
 }
 
 export function TerminalPanel({
+  apiBase,
   wsBase,
   lang,
   themeId,
@@ -856,6 +820,10 @@ export function TerminalPanel({
   sessionLabel,
   groupId,
   groupName,
+  snippets,
+  onRefreshSnippets,
+  pendingSnippetRun,
+  onClearPendingSnippetRun,
   isTerminalTabActive,
   onSelectShell,
   onCloseShell,
@@ -884,15 +852,27 @@ export function TerminalPanel({
   const [newHighlightKeyword, setNewHighlightKeyword] = useState("");
   const [newHighlightColor, setNewHighlightColor] = useState<HighlightColorKey>("red");
   const [newHighlightRegex, setNewHighlightRegex] = useState(false);
-  const [snippets, setSnippets] = useState<QuickSnippet[]>(() => loadStoredSnippets());
 
   const [paneStatuses, setPaneStatuses] = useState<Record<string, PaneStatus>>({});
   const [hasCopied, setHasCopied] = useState(false);
-  const [showQuickCmds, setShowQuickCmds] = useState(false);
-  const [showAddSnippet, setShowAddSnippet] = useState(false);
+  const [showQuickCmds, setShowQuickCmds] = useState<boolean>(() =>
+    loadStoredBoolean(STORAGE_SHOW_QUICK_CMDS, false)
+  );
+  const [showSnippetForm, setShowSnippetForm] = useState(false);
+  const [editingSnippetId, setEditingSnippetId] = useState<string | null>(null);
   const [newSnippetLabel, setNewSnippetLabel] = useState("");
   const [newSnippetCmd, setNewSnippetCmd] = useState("");
+  const [newSnippetDesc, setNewSnippetDesc] = useState("");
+  const [newSnippetTags, setNewSnippetTags] = useState("");
+  const [newSnippetPinned, setNewSnippetPinned] = useState(false);
   const [newSnippetScope, setNewSnippetScope] = useState<SnippetScope>("global");
+  const [snippetFilterQuery, setSnippetFilterQuery] = useState("");
+  const [snippetScopeFilter, setSnippetScopeFilter] = useState<"all" | SnippetScope>("all");
+  const [activeVarSnippet, setActiveVarSnippet] = useState<QuickSnippet | null>(null);
+  const [snippetVarValues, setSnippetVarValues] = useState<Record<string, string>>({});
+  const [snippetVarInsertOnly, setSnippetVarInsertOnly] = useState(false);
+  const [isSavingSnippet, setIsSavingSnippet] = useState(false);
+  const snippetImportInputRef = useRef<HTMLInputElement>(null);
   const snippetContextKey = `${groupId ?? ""}|${sessionId ?? ""}`;
   const effectiveNewSnippetScope: SnippetScope =
     newSnippetScope === "group" && !groupId
@@ -981,8 +961,8 @@ export function TerminalPanel({
   }, [customHighlightRules, saveStorageItem]);
 
   useEffect(() => {
-    saveStorageItem(STORAGE_SNIPPETS, JSON.stringify(snippets));
-  }, [snippets, saveStorageItem]);
+    saveStorageItem(STORAGE_SHOW_QUICK_CMDS, String(showQuickCmds));
+  }, [showQuickCmds, saveStorageItem]);
 
   const clearPendingSnippetActions = useCallback(() => {
     if (pendingDeleteTimerRef.current !== null) {
@@ -1148,19 +1128,96 @@ export function TerminalPanel({
     paneHandlesRef.current[activeShellId]?.focus();
   };
 
-  const handleSendQuickCommand = (cmd: string, shiftKey = false) => {
+  const handleSendQuickCommand = useCallback((cmd: string, shiftKey = false) => {
     if (shiftKey) {
       paneHandlesRef.current[activeShellId]?.sendText(cmd);
     } else {
       paneHandlesRef.current[activeShellId]?.sendText(cmd + "\r");
     }
-  };
+  }, [activeShellId]);
 
-  const handleAddSnippet = (e: React.FormEvent) => {
+  const recordSnippetUsage = useCallback((snippetId: string) => {
+    void fetch(`${apiBase}/api/snippets/${encodeURIComponent(snippetId)}/use`, { method: "POST" }).catch(() => {});
+  }, [apiBase]);
+
+  const triggerSnippet = useCallback((snippet: QuickSnippet, insertOnly = false) => {
+    const vars = snippet.variables?.length ? snippet.variables : extractSnippetVariables(snippet.cmd);
+    if (vars.length > 0) {
+      const defaults: Record<string, string> = {};
+      for (const v of vars) {
+        defaults[v.name] = v.defaultValue ?? "";
+      }
+      setShowQuickCmds(true);
+      setShowSnippetForm(false);
+      setActiveVarSnippet(snippet);
+      setSnippetVarValues(defaults);
+      setSnippetVarInsertOnly(insertOnly);
+      return;
+    }
+    handleSendQuickCommand(snippet.cmd, insertOnly);
+    recordSnippetUsage(snippet.id);
+    if (!insertOnly) {
+      paneHandlesRef.current[activeShellId]?.focus();
+    }
+  }, [activeShellId, handleSendQuickCommand, recordSnippetUsage]);
+
+  const lastHandledRunNonceRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!pendingSnippetRun || pendingSnippetRun.nonce === lastHandledRunNonceRef.current) return;
+    lastHandledRunNonceRef.current = pendingSnippetRun.nonce;
+    triggerSnippet(pendingSnippetRun.snippet, Boolean(pendingSnippetRun.insertOnly));
+    onClearPendingSnippetRun?.();
+  }, [onClearPendingSnippetRun, pendingSnippetRun, triggerSnippet]);
+
+  const resetSnippetForm = useCallback(() => {
+    setEditingSnippetId(null);
+    setNewSnippetLabel("");
+    setNewSnippetCmd("");
+    setNewSnippetDesc("");
+    setNewSnippetTags("");
+    setNewSnippetPinned(false);
+    setNewSnippetScope("global");
+    setShowSnippetForm(false);
+  }, []);
+
+  const openCreateSnippetForm = useCallback((prefillCmd = "") => {
+    clearPendingSnippetActions();
+    setActiveVarSnippet(null);
+    setEditingSnippetId(null);
+    setNewSnippetLabel("");
+    setNewSnippetCmd(prefillCmd);
+    setNewSnippetDesc("");
+    setNewSnippetTags("");
+    setNewSnippetPinned(false);
+    setNewSnippetScope(sessionId ? "session" : groupId ? "group" : "global");
+    setShowQuickCmds(true);
+    setShowSnippetForm(true);
+  }, [clearPendingSnippetActions, groupId, sessionId]);
+
+  const openEditSnippetForm = useCallback((snippet: QuickSnippet) => {
+    clearPendingSnippetActions();
+    setActiveVarSnippet(null);
+    setEditingSnippetId(snippet.id);
+    setNewSnippetLabel(snippet.label);
+    setNewSnippetCmd(snippet.cmd);
+    setNewSnippetDesc(snippet.description ?? "");
+    setNewSnippetTags((snippet.tags ?? []).join(", "));
+    setNewSnippetPinned(Boolean(snippet.pinned));
+    setNewSnippetScope(snippet.scope);
+    setShowQuickCmds(true);
+    setShowSnippetForm(true);
+  }, [clearPendingSnippetActions]);
+
+  const handleSaveSnippet = async (e: React.FormEvent) => {
     e.preventDefault();
     const label = newSnippetLabel.trim();
     const cmd = newSnippetCmd.trim();
-    if (!cmd) return;
+    if (!cmd || isSavingSnippet) return;
+    const description = newSnippetDesc.trim();
+    const tags = newSnippetTags
+      .split(/[,，]/)
+      .map(s => s.trim())
+      .filter(Boolean);
     const effectiveScope = effectiveNewSnippetScope;
     const scopeId =
       effectiveScope === "group"
@@ -1168,25 +1225,78 @@ export function TerminalPanel({
         : effectiveScope === "session"
           ? sessionId ?? undefined
           : undefined;
-    setSnippets(prev => [
-      ...prev,
-      {
-        id: `custom_${Date.now()}`,
+
+    setIsSavingSnippet(true);
+    try {
+      const payload = {
         label: label || cmd,
         cmd,
+        description: editingSnippetId ? (description || null) : (description || undefined),
         scope: effectiveScope,
-        ...(scopeId ? { scopeId } : {}),
-      },
-    ]);
-    setNewSnippetLabel("");
-    setNewSnippetCmd("");
-    setShowAddSnippet(false);
+        scopeId: editingSnippetId ? (scopeId ?? null) : scopeId,
+        tags: editingSnippetId ? (tags.length > 0 ? tags : null) : (tags.length > 0 ? tags : undefined),
+        pinned: newSnippetPinned,
+      };
+      const res = await fetch(
+        editingSnippetId
+          ? `${apiBase}/api/snippets/${encodeURIComponent(editingSnippetId)}`
+          : `${apiBase}/api/snippets`,
+        {
+          method: editingSnippetId ? "PUT" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        }
+      );
+      if (!res.ok) {
+        const errData = await res.json().catch(() => null);
+        throw new Error(errData?.error || `HTTP ${res.status}`);
+      }
+      await onRefreshSnippets();
+      resetSnippetForm();
+      showToast(
+        editingSnippetId
+          ? (lang === "zh" ? "✓ 快捷命令已更新" : "✓ Snippet updated")
+          : (lang === "zh" ? "✓ 已添加快捷命令（AI 实时可见）" : "✓ Snippet saved (visible to AI)")
+      );
+    } catch (err: any) {
+      showToast(err?.message || (lang === "zh" ? "保存失败" : "Failed to save"));
+    } finally {
+      setIsSavingSnippet(false);
+    }
+  };
+
+  const handleTogglePinSnippet = async (snippet: QuickSnippet) => {
+    try {
+      const res = await fetch(`${apiBase}/api/snippets/${encodeURIComponent(snippet.id)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pinned: !snippet.pinned }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      await onRefreshSnippets();
+    } catch {
+      showToast(lang === "zh" ? "操作失败" : "Action failed");
+    }
   };
 
   const handleSnippetDeleteClick = (snippetId: string) => {
     if (pendingDeleteSnippetId === snippetId) {
-      setSnippets(prev => prev.filter(s => s.id !== snippetId));
-      clearPendingSnippetActions();
+      void (async () => {
+        try {
+          const res = await fetch(`${apiBase}/api/snippets/${encodeURIComponent(snippetId)}`, {
+            method: "DELETE",
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          if (editingSnippetId === snippetId) resetSnippetForm();
+          if (activeVarSnippet?.id === snippetId) setActiveVarSnippet(null);
+          await onRefreshSnippets();
+          showToast(lang === "zh" ? "✓ 已删除快捷命令" : "✓ Snippet deleted");
+        } catch {
+          showToast(lang === "zh" ? "删除失败" : "Delete failed");
+        } finally {
+          clearPendingSnippetActions();
+        }
+      })();
       return;
     }
     if (pendingResetTimerRef.current !== null) {
@@ -1206,13 +1316,18 @@ export function TerminalPanel({
 
   const handleResetSnippetsClick = () => {
     if (pendingResetSnippets) {
-      // Only reset global defaults; keep group and session snippets intact.
-      setSnippets(prev => [
-        ...DEFAULT_SNIPPETS,
-        ...prev.filter(s => s.scope !== "global"),
-      ]);
-      clearPendingSnippetActions();
-      showToast(lang === "zh" ? "✓ 已恢复全局默认快捷命令" : "✓ Global default snippets restored");
+      void (async () => {
+        try {
+          const res = await fetch(`${apiBase}/api/snippets/reset-global`, { method: "POST" });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          await onRefreshSnippets();
+          showToast(lang === "zh" ? "✓ 已恢复全局默认快捷命令" : "✓ Global default snippets restored");
+        } catch {
+          showToast(lang === "zh" ? "恢复失败" : "Reset failed");
+        } finally {
+          clearPendingSnippetActions();
+        }
+      })();
       return;
     }
     if (pendingDeleteTimerRef.current !== null) {
@@ -1230,14 +1345,88 @@ export function TerminalPanel({
     }, 3000);
   };
 
-  const globalSnippets = snippets.filter(s => s.scope === "global");
-  const groupSnippets = groupId ? snippets.filter(s => s.scope === "group" && s.scopeId === groupId) : [];
-  const sessionSnippets = sessionId ? snippets.filter(s => s.scope === "session" && s.scopeId === sessionId) : [];
+  const handleExportSnippets = () => {
+    try {
+      const payload = JSON.stringify(snippets, null, 2);
+      const blob = new Blob([payload], { type: "application/json;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `ssh-mcp-snippets-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast(lang === "zh" ? "✓ 已导出快捷命令 JSON" : "✓ Exported snippets JSON");
+    } catch {
+      showToast(lang === "zh" ? "导出失败" : "Export failed");
+    }
+  };
+
+  const handleImportSnippetsFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const items = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.items) ? parsed.items : null;
+      if (!items) throw new Error(lang === "zh" ? "JSON 格式需为数组" : "JSON must be an array");
+      const res = await fetch(`${apiBase}/api/snippets/import`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      await onRefreshSnippets();
+      showToast(
+        lang === "zh"
+          ? `✓ 导入 ${data.imported ?? 0} 条，跳过 ${data.skipped ?? 0} 条`
+          : `✓ Imported ${data.imported ?? 0}, skipped ${data.skipped ?? 0}`
+      );
+    } catch (err: any) {
+      showToast(err?.message || (lang === "zh" ? "导入失败" : "Import failed"));
+    }
+  };
+
+  const handleSubmitVarSnippet = (insertOnly: boolean) => {
+    if (!activeVarSnippet) return;
+    const finalCmd = renderSnippetCommand(activeVarSnippet.cmd, snippetVarValues);
+    handleSendQuickCommand(finalCmd, insertOnly);
+    recordSnippetUsage(activeVarSnippet.id);
+    setActiveVarSnippet(null);
+    if (!insertOnly) {
+      paneHandlesRef.current[activeShellId]?.focus();
+    }
+  };
+
+  const normalizedFilter = snippetFilterQuery.trim().toLowerCase();
+  const matchesFilter = (item: QuickSnippet) => {
+    if (!normalizedFilter) return true;
+    return (
+      item.label.toLowerCase().includes(normalizedFilter) ||
+      item.cmd.toLowerCase().includes(normalizedFilter) ||
+      (item.description?.toLowerCase().includes(normalizedFilter) ?? false) ||
+      (item.tags?.some(tag => tag.toLowerCase().includes(normalizedFilter)) ?? false)
+    );
+  };
+  const sortSnippetBucket = (list: QuickSnippet[]) =>
+    [...list].sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || (a.createdAt ?? 0) - (b.createdAt ?? 0));
+
+  const globalSnippets = sortSnippetBucket(
+    snippets.filter(s => s.scope === "global" && matchesFilter(s))
+  );
+  const groupSnippets = groupId
+    ? sortSnippetBucket(snippets.filter(s => s.scope === "group" && s.scopeId === groupId && matchesFilter(s)))
+    : [];
+  const sessionSnippets = sessionId
+    ? sortSnippetBucket(snippets.filter(s => s.scope === "session" && s.scopeId === sessionId && matchesFilter(s)))
+    : [];
   const snippetGroups: { scope: SnippetScope; items: QuickSnippet[] }[] = [
     { scope: "global" as const, items: globalSnippets },
     { scope: "group" as const, items: groupSnippets },
     { scope: "session" as const, items: sessionSnippets },
-  ].filter(g => g.items.length > 0);
+  ].filter(g => (snippetScopeFilter === "all" || g.scope === snippetScopeFilter) && g.items.length > 0);
+  const totalVisibleSnippets = snippetGroups.reduce((sum, g) => sum + g.items.length, 0);
 
   const getSnippetScopeBadge = (scope: SnippetScope): string => {
     if (scope === "group") {
@@ -1247,6 +1436,18 @@ export function TerminalPanel({
       return `[${t("terminalSnippetScopeSession")}${sessionLabel ? `: ${sessionLabel}` : ""}]`;
     }
     return `[${t("terminalSnippetScopeGlobal")}]`;
+  };
+
+  const buildSnippetTooltip = (item: QuickSnippet): string => {
+    const lines = [`${getSnippetScopeBadge(item.scope)} ${item.cmd}`];
+    if (item.description) lines.push(item.description);
+    const meta: string[] = [];
+    if (item.tags && item.tags.length > 0) meta.push(`#${item.tags.join(" #")}`);
+    if (item.useCount && item.useCount > 0) meta.push(lang === "zh" ? `已用 ${item.useCount} 次` : `Used ${item.useCount}x`);
+    if (item.updatedBy === "ai") meta.push(t("terminalSnippetByAi"));
+    if (meta.length > 0) lines.push(meta.join(" · "));
+    lines.push(`(${t("terminalSnippetHint")})`);
+    return lines.join("\n");
   };
 
   const handleCustomCmdSubmit = (e: React.FormEvent) => {
@@ -1722,157 +1923,395 @@ export function TerminalPanel({
         </div>
       </div>
 
-      {/* Collapsible Custom Snippets Bar (Global | Group | Session) */}
+      {/* Collapsible Custom Snippets Bar (Global | Group | Session, synced with AI) */}
       {showQuickCmds && (
         <div className="terminal-quick-cmds-bar" ref={quickCmdsBarRef}>
-          <div className="terminal-quick-chips">
-            {snippetGroups.map((group, groupIdx) => (
-              <React.Fragment key={group.scope}>
-                {groupIdx > 0 && <span className="terminal-cmd-scope-divider" aria-hidden="true" />}
-                {group.items.map(item => {
-                  const isConfirming = pendingDeleteSnippetId === item.id;
+          <div className="terminal-quick-chips-toolbar">
+            <div className="terminal-snippet-filter-row">
+              <div className="terminal-snippet-search-box">
+                <Search size={11} />
+                <input
+                  type="text"
+                  value={snippetFilterQuery}
+                  onChange={e => setSnippetFilterQuery(e.target.value)}
+                  placeholder={t("terminalSnippetFilterPlaceholder")}
+                />
+                {snippetFilterQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSnippetFilterQuery("")}
+                    aria-label="Clear filter"
+                  >
+                    <X size={10} />
+                  </button>
+                )}
+              </div>
+              <div className="terminal-snippet-scope-tabs" role="tablist" aria-label="Filter snippet scope">
+                {(["all", "global", "group", "session"] as const).map(scope => {
+                  const disabled = (scope === "group" && !groupId) || (scope === "session" && !sessionId);
+                  const count =
+                    scope === "all"
+                      ? globalSnippets.length + groupSnippets.length + sessionSnippets.length
+                      : scope === "global"
+                        ? globalSnippets.length
+                        : scope === "group"
+                          ? groupSnippets.length
+                          : sessionSnippets.length;
+                  const labelText =
+                    scope === "all"
+                      ? t("terminalSnippetAll")
+                      : scope === "global"
+                        ? t("terminalSnippetScopeGlobal")
+                        : scope === "group"
+                          ? t("terminalSnippetScopeGroup")
+                          : t("terminalSnippetScopeSession");
                   return (
-                    <span
-                      key={item.id}
-                      className={`terminal-cmd-chip-wrap is-scope-${item.scope}${isConfirming ? " is-confirm-delete" : ""}`}
+                    <button
+                      key={scope}
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => setSnippetScopeFilter(scope)}
+                      className={`terminal-snippet-scope-tab is-scope-${scope}${snippetScopeFilter === scope ? " is-active" : ""}`}
                     >
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          if (isConfirming) {
-                            clearPendingSnippetActions();
-                            return;
-                          }
-                          handleSendQuickCommand(item.cmd, e.shiftKey);
-                        }}
-                        className="terminal-cmd-chip"
-                        title={`${getSnippetScopeBadge(item.scope)} ${item.cmd}\n(${t("terminalSnippetHint")})`}
-                      >
-                        <span className="terminal-cmd-scope-dot" aria-hidden="true" />
-                        <span>{item.label}</span>
-                      </button>
-                      <button
-                        type="button"
-                        className={`terminal-cmd-chip-del${isConfirming ? " is-confirming" : ""}`}
-                        onClick={() => handleSnippetDeleteClick(item.id)}
-                        title={isConfirming ? t("terminalDeleteSnippetConfirm") : t("sftpDelete")}
-                        aria-label={isConfirming ? t("terminalDeleteSnippetConfirm") : t("sftpDelete")}
-                      >
-                        {isConfirming ? (
-                          <>
-                            <Trash2 size={9} />
-                            <span>{t("terminalDeleteSnippetConfirm")}</span>
-                          </>
-                        ) : (
-                          <X size={10} />
-                        )}
-                      </button>
-                    </span>
+                      <span>{labelText}</span>
+                      <span className="terminal-snippet-scope-count">{count}</span>
+                    </button>
                   );
                 })}
-              </React.Fragment>
-            ))}
-            <button
-              type="button"
-              onClick={() => {
-                clearPendingSnippetActions();
-                setShowAddSnippet(prev => !prev);
-              }}
-              className="terminal-cmd-chip terminal-cmd-add-btn"
-              title={t("terminalAddSnippet")}
-            >
-              <Plus size={11} />
-              <span>{t("terminalAddSnippet")}</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleResetSnippetsClick}
-              className={`terminal-cmd-chip terminal-cmd-reset-btn${pendingResetSnippets ? " is-confirming" : ""}`}
-              title={`${t("terminalResetSnippets")} (${t("terminalResetSnippetsHint")})`}
-            >
-              <RotateCcw size={10} />
-              {pendingResetSnippets && <span>{t("terminalResetSnippetsConfirm")}</span>}
-            </button>
+              </div>
+              <span className="terminal-snippet-sync-badge" title={t("terminalSnippetAiSynced")}>
+                <Sparkles size={10} />
+                <span>{t("terminalSnippetAiSynced")}</span>
+              </span>
+            </div>
+
+            <div className="terminal-snippet-util-actions">
+              <form onSubmit={handleCustomCmdSubmit} className="terminal-cmd-form">
+                <input
+                  type="text"
+                  placeholder={lang === "zh" ? "输入命令并回车直接执行..." : "Type command and press Enter..."}
+                  value={customCmdInput}
+                  onChange={e => setCustomCmdInput(e.target.value)}
+                  className="terminal-cmd-input"
+                />
+                {customCmdInput.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => openCreateSnippetForm(customCmdInput.trim())}
+                    className="terminal-cmd-save-btn"
+                    title={t("terminalSnippetSaveFromInput")}
+                  >
+                    <BookmarkPlus size={12} />
+                  </button>
+                )}
+                <button type="submit" className="terminal-cmd-send" title="Send">
+                  <CornerDownLeft size={12} />
+                </button>
+              </form>
+              <button
+                type="button"
+                onClick={() => openCreateSnippetForm("")}
+                className="terminal-cmd-chip terminal-cmd-add-btn"
+                title={t("terminalAddSnippet")}
+              >
+                <Plus size={11} />
+                <span>{t("terminalAddSnippet")}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleExportSnippets}
+                className="terminal-cmd-chip terminal-cmd-icon-btn"
+                title={t("terminalSnippetExport")}
+              >
+                <Download size={11} />
+              </button>
+              <button
+                type="button"
+                onClick={() => snippetImportInputRef.current?.click()}
+                className="terminal-cmd-chip terminal-cmd-icon-btn"
+                title={t("terminalSnippetImport")}
+              >
+                <Upload size={11} />
+              </button>
+              <input
+                ref={snippetImportInputRef}
+                type="file"
+                accept="application/json,.json"
+                style={{ display: "none" }}
+                onChange={handleImportSnippetsFile}
+              />
+              <button
+                type="button"
+                onClick={handleResetSnippetsClick}
+                className={`terminal-cmd-chip terminal-cmd-reset-btn${pendingResetSnippets ? " is-confirming" : ""}`}
+                title={`${t("terminalResetSnippets")} (${t("terminalResetSnippetsHint")})`}
+              >
+                <RotateCcw size={10} />
+                {pendingResetSnippets && <span>{t("terminalResetSnippetsConfirm")}</span>}
+              </button>
+            </div>
           </div>
 
-          <form onSubmit={handleCustomCmdSubmit} className="terminal-cmd-form">
-            <input
-              type="text"
-              placeholder={lang === "zh" ? "输入命令并回车直接执行..." : "Type command and press Enter..."}
-              value={customCmdInput}
-              onChange={e => setCustomCmdInput(e.target.value)}
-              className="terminal-cmd-input"
-            />
-            <button type="submit" className="terminal-cmd-send" title="Send">
-              <CornerDownLeft size={12} />
-            </button>
-          </form>
+          <div className="terminal-quick-chips">
+            {totalVisibleSnippets === 0 ? (
+              <span className="terminal-snippet-empty">
+                {lang === "zh" ? "没有匹配的快捷命令" : "No matching snippets"}
+              </span>
+            ) : (
+              snippetGroups.map((group, groupIdx) => (
+                <React.Fragment key={group.scope}>
+                  {groupIdx > 0 && <span className="terminal-cmd-scope-divider" aria-hidden="true" />}
+                  {group.items.map(item => {
+                    const isConfirming = pendingDeleteSnippetId === item.id;
+                    const vars = item.variables?.length ? item.variables : extractSnippetVariables(item.cmd);
+                    return (
+                      <span
+                        key={item.id}
+                        className={`terminal-cmd-chip-wrap is-scope-${item.scope}${item.pinned ? " is-pinned" : ""}${isConfirming ? " is-confirm-delete" : ""}`}
+                      >
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            if (isConfirming) {
+                              clearPendingSnippetActions();
+                              return;
+                            }
+                            triggerSnippet(item, e.shiftKey);
+                          }}
+                          className="terminal-cmd-chip"
+                          title={buildSnippetTooltip(item)}
+                        >
+                          <span className="terminal-cmd-scope-dot" aria-hidden="true" />
+                          {item.pinned && <Pin size={9} className="terminal-cmd-pin-icon" />}
+                          <span>{item.label}</span>
+                          {vars.length > 0 && <span className="terminal-cmd-var-badge">{"{}"}</span>}
+                          {item.updatedBy === "ai" && <span className="terminal-cmd-ai-badge">AI</span>}
+                        </button>
+                        <span className="terminal-cmd-chip-actions">
+                          {!isConfirming && (
+                            <>
+                              <button
+                                type="button"
+                                className={`terminal-cmd-chip-act${item.pinned ? " is-active" : ""}`}
+                                onClick={() => void handleTogglePinSnippet(item)}
+                                title={item.pinned ? t("terminalSnippetUnpin") : t("terminalSnippetPin")}
+                                aria-label={item.pinned ? t("terminalSnippetUnpin") : t("terminalSnippetPin")}
+                              >
+                                <Pin size={9} />
+                              </button>
+                              <button
+                                type="button"
+                                className="terminal-cmd-chip-act"
+                                onClick={() => triggerSnippet(item, true)}
+                                title={t("terminalSnippetInsertBtn")}
+                                aria-label={t("terminalSnippetInsertBtn")}
+                              >
+                                <CornerDownLeft size={9} />
+                              </button>
+                              <button
+                                type="button"
+                                className="terminal-cmd-chip-act"
+                                onClick={() => openEditSnippetForm(item)}
+                                title={t("terminalEditSnippet")}
+                                aria-label={t("terminalEditSnippet")}
+                              >
+                                <Pencil size={9} />
+                              </button>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            className={`terminal-cmd-chip-del${isConfirming ? " is-confirming" : ""}`}
+                            onClick={() => handleSnippetDeleteClick(item.id)}
+                            title={isConfirming ? t("terminalDeleteSnippetConfirm") : t("sftpDelete")}
+                            aria-label={isConfirming ? t("terminalDeleteSnippetConfirm") : t("sftpDelete")}
+                          >
+                            {isConfirming ? (
+                              <>
+                                <Trash2 size={9} />
+                                <span>{t("terminalDeleteSnippetConfirm")}</span>
+                              </>
+                            ) : (
+                              <X size={10} />
+                            )}
+                          </button>
+                        </span>
+                      </span>
+                    );
+                  })}
+                </React.Fragment>
+              ))
+            )}
+          </div>
         </div>
       )}
 
-      {showQuickCmds && showAddSnippet && (
-        <form onSubmit={handleAddSnippet} className="terminal-snippet-creator">
-          <div className="terminal-snippet-scope-picker" role="group" aria-label="Snippet scope">
-            {(["global", "group", "session"] as const).map(scope => {
-              const disabled = (scope === "group" && !groupId) || (scope === "session" && !sessionId);
-              const labelText =
-                scope === "global"
-                  ? t("terminalSnippetScopeGlobal")
-                  : scope === "group"
-                    ? t("terminalSnippetScopeGroup")
-                    : t("terminalSnippetScopeSession");
-              const titleText =
-                scope === "group"
-                  ? groupId
-                    ? groupName || groupId
-                    : t("terminalSnippetScopeNoGroup")
-                  : scope === "session"
-                    ? sessionLabel || sessionId || ""
-                    : t("terminalSnippetScopeGlobal");
-              return (
-                <button
-                  key={scope}
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => setNewSnippetScope(scope)}
-                  className={`terminal-snippet-scope-btn is-scope-${scope}${effectiveNewSnippetScope === scope ? " is-active" : ""}`}
-                  title={titleText}
-                >
-                  <span className="terminal-cmd-scope-dot" aria-hidden="true" />
-                  <span>{labelText}</span>
-                </button>
-              );
-            })}
-          </div>
-          <input
-            type="text"
-            value={newSnippetLabel}
-            onChange={e => setNewSnippetLabel(e.target.value)}
-            placeholder={t("terminalSnippetLabel")}
-            className="terminal-cmd-input"
-            style={{ width: "130px" }}
-          />
-          <input
-            type="text"
-            required
-            autoFocus
-            value={newSnippetCmd}
-            onChange={e => setNewSnippetCmd(e.target.value)}
-            placeholder={t("terminalSnippetCmd")}
-            className="terminal-cmd-input"
-            style={{ flex: 1, minWidth: "180px" }}
-          />
-          <button type="submit" className="shadcn-btn shadcn-btn-primary" style={{ height: "24px", padding: "0 10px", fontSize: "11px" }}>
-            {t("sftpCreate")}
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowAddSnippet(false)}
-            className="shadcn-btn shadcn-btn-ghost"
-            style={{ height: "24px", padding: "0 8px", fontSize: "11px" }}
+      {showQuickCmds && activeVarSnippet && (() => {
+        const vars = activeVarSnippet.variables?.length
+          ? activeVarSnippet.variables
+          : extractSnippetVariables(activeVarSnippet.cmd);
+        const previewCmd = renderSnippetCommand(activeVarSnippet.cmd, snippetVarValues);
+        return (
+          <form
+            onSubmit={e => {
+              e.preventDefault();
+              handleSubmitVarSnippet(snippetVarInsertOnly);
+            }}
+            className="terminal-snippet-vars-bar"
           >
-            {t("cancelBtn")}
-          </button>
+            <span className="terminal-snippet-vars-title">
+              {t("terminalSnippetVarsTitle")} · <strong>{activeVarSnippet.label}</strong>
+            </span>
+            <div className="terminal-snippet-vars-inputs">
+              {vars.map((v, idx) => (
+                <label key={v.name} className="terminal-snippet-var-field">
+                  <span>{v.name}</span>
+                  <input
+                    type="text"
+                    autoFocus={idx === 0}
+                    value={snippetVarValues[v.name] ?? ""}
+                    placeholder={v.defaultValue ?? v.name}
+                    onChange={e =>
+                      setSnippetVarValues(prev => ({ ...prev, [v.name]: e.target.value }))
+                    }
+                    onKeyDown={e => {
+                      if (e.key === "Escape") setActiveVarSnippet(null);
+                    }}
+                    className="terminal-cmd-input"
+                  />
+                </label>
+              ))}
+            </div>
+            <div className="terminal-snippet-vars-footer">
+              <code className="terminal-snippet-vars-preview" title={t("terminalSnippetVarsPreview")}>
+                {previewCmd}
+              </code>
+              <button
+                type="submit"
+                onClick={() => setSnippetVarInsertOnly(false)}
+                className="shadcn-btn shadcn-btn-primary"
+                style={{ height: "24px", padding: "0 10px", fontSize: "11px" }}
+              >
+                {t("terminalSnippetRunBtn")}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSubmitVarSnippet(true)}
+                className="shadcn-btn shadcn-btn-outline"
+                style={{ height: "24px", padding: "0 8px", fontSize: "11px" }}
+              >
+                {t("terminalSnippetInsertBtn")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveVarSnippet(null)}
+                className="shadcn-btn shadcn-btn-ghost"
+                style={{ height: "24px", padding: "0 8px", fontSize: "11px" }}
+              >
+                {t("cancelBtn")}
+              </button>
+            </div>
+          </form>
+        );
+      })()}
+
+      {showQuickCmds && showSnippetForm && (
+        <form onSubmit={handleSaveSnippet} className="terminal-snippet-creator">
+          <div className="terminal-snippet-creator-row">
+            <div className="terminal-snippet-scope-picker" role="group" aria-label="Snippet scope">
+              {(["global", "group", "session"] as const).map(scope => {
+                const disabled = (scope === "group" && !groupId) || (scope === "session" && !sessionId);
+                const labelText =
+                  scope === "global"
+                    ? t("terminalSnippetScopeGlobal")
+                    : scope === "group"
+                      ? t("terminalSnippetScopeGroup")
+                      : t("terminalSnippetScopeSession");
+                const titleText =
+                  scope === "group"
+                    ? groupId
+                      ? groupName || groupId
+                      : t("terminalSnippetScopeNoGroup")
+                    : scope === "session"
+                      ? sessionLabel || sessionId || ""
+                      : t("terminalSnippetScopeGlobal");
+                return (
+                  <button
+                    key={scope}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => setNewSnippetScope(scope)}
+                    className={`terminal-snippet-scope-btn is-scope-${scope}${effectiveNewSnippetScope === scope ? " is-active" : ""}`}
+                    title={titleText}
+                  >
+                    <span className="terminal-cmd-scope-dot" aria-hidden="true" />
+                    <span>{labelText}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <input
+              type="text"
+              value={newSnippetLabel}
+              onChange={e => setNewSnippetLabel(e.target.value)}
+              placeholder={t("terminalSnippetLabel")}
+              className="terminal-cmd-input"
+              style={{ width: "130px" }}
+            />
+            <input
+              type="text"
+              required
+              autoFocus
+              value={newSnippetCmd}
+              onChange={e => setNewSnippetCmd(e.target.value)}
+              placeholder={t("terminalSnippetCmd")}
+              className="terminal-cmd-input"
+              style={{ flex: 1, minWidth: "220px" }}
+            />
+          </div>
+          <div className="terminal-snippet-creator-row">
+            <input
+              type="text"
+              value={newSnippetDesc}
+              onChange={e => setNewSnippetDesc(e.target.value)}
+              placeholder={t("terminalSnippetDesc")}
+              className="terminal-cmd-input"
+              style={{ flex: 1, minWidth: "180px" }}
+            />
+            <input
+              type="text"
+              value={newSnippetTags}
+              onChange={e => setNewSnippetTags(e.target.value)}
+              placeholder={t("terminalSnippetTags")}
+              className="terminal-cmd-input"
+              style={{ width: "150px" }}
+            />
+            <button
+              type="button"
+              onClick={() => setNewSnippetPinned(prev => !prev)}
+              className={`terminal-snippet-pin-toggle${newSnippetPinned ? " is-active" : ""}`}
+              title={t("terminalSnippetPin")}
+            >
+              <Pin size={11} />
+              <span>{t("terminalSnippetPin")}</span>
+            </button>
+            <button
+              type="submit"
+              disabled={isSavingSnippet}
+              className="shadcn-btn shadcn-btn-primary"
+              style={{ height: "24px", padding: "0 10px", fontSize: "11px" }}
+            >
+              {editingSnippetId ? t("terminalSaveSnippet") : t("sftpCreate")}
+            </button>
+            <button
+              type="button"
+              onClick={resetSnippetForm}
+              className="shadcn-btn shadcn-btn-ghost"
+              style={{ height: "24px", padding: "0 8px", fontSize: "11px" }}
+            >
+              {t("cancelBtn")}
+            </button>
+          </div>
         </form>
       )}
 

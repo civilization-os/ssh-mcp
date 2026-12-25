@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, useRef } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState, useRef } from "react";
 import { motion, AnimatePresence, LayoutGroup, MotionConfig } from "motion/react";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
@@ -15,6 +15,7 @@ import {
   type EnvironmentLevel,
   type SshSession,
 } from "./envTypes";
+import { getEffectiveSnippets, type QuickSnippet } from "./snippetTypes";
 
 const EditorView = lazy(() => import("./EditorView").then(m => ({ default: m.EditorView })));
 const SftpView = lazy(() => import("./SftpView").then(m => ({ default: m.SftpView })));
@@ -26,7 +27,7 @@ const AuditView = lazy(() => import("./AuditView").then(m => ({ default: m.Audit
 gsap.registerPlugin(useGSAP);
 import {
   Activity, ChevronDown, ChevronLeft, ChevronRight, FileText, FolderPlus, GripVertical, History, Layers, NotebookText,
-  Pencil, Plus, Server, Search, ShieldCheck, TerminalSquare, Trash2, Key, Lock, X, Globe, Palette
+  Pencil, Plus, Server, Search, ShieldCheck, Sparkles, TerminalSquare, Trash2, Key, Lock, X, Globe, Palette
 } from "lucide-react";
 
 interface ShellSession {
@@ -324,6 +325,10 @@ function SessionItem({
 export default function App() {
   const [sessions, setSessions] = useState<SshSession[]>([]);
   const [groups, setGroups] = useState<EnvironmentGroup[]>([]);
+  const [snippets, setSnippets] = useState<QuickSnippet[]>([]);
+  const [pendingSnippetRun, setPendingSnippetRun] = useState<{ nonce: number; snippet: QuickSnippet; insertOnly?: boolean } | null>(null);
+  const snippetsMigratedRef = useRef(false);
+  const snippetRunSeqRef = useRef(0);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [focusedGroupId, setFocusedGroupId] = useState<string>("");
   const [draggingSessionId, setDraggingSessionId] = useState<string>("");
@@ -612,17 +617,65 @@ export default function App() {
   };
 
   // Polling & SSE for sessions, groups, and shells
+  const fetchSnippets = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/snippets`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data)) {
+        setSnippets(data);
+      }
+    } catch (err) {
+      console.error("Error fetching snippets:", err);
+    }
+  }, []);
+
   useEffect(() => {
     let active = true;
+    const migrateLegacyLocalSnippets = async () => {
+      if (snippetsMigratedRef.current) return;
+      snippetsMigratedRef.current = true;
+      try {
+        const migratedFlag = "ssh-mcp-term-snippets-migrated-v1";
+        if (window.localStorage.getItem(migratedFlag) === "1") return;
+        const raw = window.localStorage.getItem("ssh-mcp-term-snippets");
+        if (!raw) {
+          window.localStorage.setItem(migratedFlag, "1");
+          return;
+        }
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed) || parsed.length === 0) {
+          window.localStorage.setItem(migratedFlag, "1");
+          return;
+        }
+        const res = await fetch(`${API_BASE}/api/snippets/import`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ items: parsed }),
+        });
+        if (res.ok) {
+          window.localStorage.setItem(migratedFlag, "1");
+          const data = await res.json();
+          if (active && Array.isArray(data?.items)) {
+            setSnippets(data.items);
+          }
+        }
+      } catch {
+        // Ignore legacy migration errors
+      }
+    };
+
     const fetchData = async () => {
       try {
         const start = performance.now();
-        const [sRes, gRes] = await Promise.all([
+        const [sRes, gRes, snRes] = await Promise.all([
           fetch(`${API_BASE}/api/sessions`),
           fetch(`${API_BASE}/api/groups`).catch(() => null),
+          fetch(`${API_BASE}/api/snippets`).catch(() => null),
         ]);
         const sData = await sRes.json();
         const gData = gRes?.ok ? await gRes.json() : [];
+        const snData = snRes?.ok ? await snRes.json() : null;
         if (!active) return;
         const latency = Math.round(performance.now() - start);
         setPingMs(latency);
@@ -630,6 +683,9 @@ export default function App() {
         if (Array.isArray(gData)) {
           setGroups(gData);
           setFocusedGroupId(prev => (prev && !gData.some((g: EnvironmentGroup) => g.id === prev) ? "" : prev));
+        }
+        if (Array.isArray(snData)) {
+          setSnippets(snData);
         }
 
         const vRes = await fetch(`${API_BASE}/api/version`).catch(() => null);
@@ -660,7 +716,9 @@ export default function App() {
       }
     };
 
-    fetchData();
+    void migrateLegacyLocalSnippets().finally(() => {
+      if (active) void fetchData();
+    });
     const timer = setInterval(fetchData, 3000);
 
     let sse: EventSource | null = null;
@@ -671,6 +729,9 @@ export default function App() {
       });
       sse.addEventListener("groups_changed", () => {
         if (active) fetchData();
+      });
+      sse.addEventListener("snippets_changed", () => {
+        if (active) void fetchSnippets();
       });
       sse.addEventListener("shells_changed", () => {
         if (active) fetchData();
@@ -687,7 +748,7 @@ export default function App() {
       clearInterval(timer);
       if (sse) sse.close();
     };
-  }, [refreshNonce]);
+  }, [fetchSnippets, refreshNonce]);
 
   const handleOpenShell = async () => {
     if (!selectedSessionId) return;
@@ -1629,6 +1690,7 @@ export default function App() {
                       return (
                       <Suspense fallback={<div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", color: "hsl(var(--muted-foreground))", fontSize: "12px" }}>{lang === "zh" ? "正在加载终端模块..." : "Loading terminal..."}</div>}>
                         <TerminalPanel
+                          apiBase={API_BASE}
                           wsBase={WS_BASE}
                           shellId={effectiveActiveShellId}
                           lang={lang}
@@ -1639,6 +1701,10 @@ export default function App() {
                           sessionLabel={activeSession?.label ?? null}
                           groupId={activeSession?.groupId ?? null}
                           groupName={activeGroup?.name ?? null}
+                          snippets={snippets}
+                          onRefreshSnippets={fetchSnippets}
+                          pendingSnippetRun={pendingSnippetRun}
+                          onClearPendingSnippetRun={() => setPendingSnippetRun(null)}
                           isTerminalTabActive={activeTab === "terminal"}
                           onSelectShell={setActiveShellId}
                           onCloseShell={handleCloseShell}
@@ -2539,6 +2605,21 @@ export default function App() {
                   void handleOpenShell();
                 },
               },
+              ...(effectiveActiveShellId ? (() => {
+                const activeSession = sessions.find(s => s.id === selectedSessionId) ?? null;
+                const effSnippets = getEffectiveSnippets(snippets, activeSession?.id ?? selectedSessionId, activeSession?.groupId ?? null);
+                return effSnippets.map(snippet => ({
+                  id: `snippet:${snippet.id}`,
+                  label: `${snippet.pinned ? "★ " : ""}${snippet.label}`,
+                  meta: `${snippet.scope === "session" ? (lang === "zh" ? "会话命令" : "Session") : snippet.scope === "group" ? (lang === "zh" ? "环境命令" : "Group") : (lang === "zh" ? "全局命令" : "Global")}${snippet.updatedBy === "ai" ? " · AI" : ""} · ${snippet.cmd}`,
+                  icon: <Sparkles size={14} style={{ color: snippet.updatedBy === "ai" ? "#a855f7" : "hsl(var(--primary))" }} />,
+                  run: () => {
+                    setActiveTab("terminal");
+                    snippetRunSeqRef.current += 1;
+                    setPendingSnippetRun({ nonce: snippetRunSeqRef.current, snippet });
+                  },
+                }));
+              })() : []),
             ] : []),
             {
               id: "action:new-group",

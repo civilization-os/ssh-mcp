@@ -23,6 +23,7 @@ import {
   type HistoryAction,
   type SessionContextSnapshot,
 } from "./contextHistory.js";
+import { deleteSnippetsByScope } from "./snippets.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIRECTORY = process.env.SSH_MCP_DATA_DIR?.trim()
@@ -1346,6 +1347,7 @@ export async function deleteSession(sessionId: string): Promise<boolean> {
 
   // 4. Save metadata to remove the session from disk (sessions-meta.json) and emit sessions_changed
   saveSessionMeta();
+  deleteSnippetsByScope("session", sessionId);
 
   return true;
 }
@@ -1501,6 +1503,7 @@ export function deleteGroupAndUnassignSessions(groupId: string): boolean {
   if (unassigned) {
     saveSessionMeta();
   }
+  deleteSnippetsByScope("group", groupId);
   return true;
 }
 
