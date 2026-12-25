@@ -2,6 +2,12 @@
 
 本文件记录 `ssh-mcp` 各桌面端与服务端版本的主要功能更新与问题修复。
 
+## v2.8.8 (2026-12-26)
+
+### 视觉微调 (Aurora Fade-Out & Balance)
+- **极光光晕增加平滑淡入/淡出过渡**：改为常驻覆盖层 + `.is-visible` 控制 `opacity` 过渡（`0.45s cubic-bezier(0.2, 0, 0, 1)`），非活跃时自动 `animation-play-state: paused`（平时零 GPU 消耗）。
+- **均衡四边极光存在感**：略微收敛右侧紫粉光晕，轻微补足左侧冰青与顶部天空蓝层次。
+
 ## v2.8.7 (2026-12-26)
 
 ### 新增与视觉重做 (Soft Wavy Aurora Glow & Session Info Card)

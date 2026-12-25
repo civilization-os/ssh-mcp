@@ -7056,12 +7056,17 @@ table th,
   pointer-events: none;
   z-index: 12;
   overflow: hidden;
+  opacity: 0;
+  transition: opacity 0.45s cubic-bezier(0.2, 0, 0, 1);
   /* Keeps the inner log area completely crisp while letting soft aurora waves wash in ~28-44px */
   -webkit-mask-image: linear-gradient(#000 0 0), radial-gradient(ellipse 78% 72% at 50% 50%, #000 50%, transparent 100%);
   -webkit-mask-composite: destination-out;
   mask-image: linear-gradient(#000 0 0), radial-gradient(ellipse 78% 72% at 50% 50%, #000 50%, transparent 100%);
   mask-composite: exclude;
-  animation: aurora-fade-in 0.45s ease-out both;
+}
+
+.terminal-aurora-overlay.is-visible {
+  opacity: 1;
 }
 
 .aurora-blob {
@@ -7069,40 +7074,45 @@ table th,
   border-radius: 50%;
   filter: blur(22px);
   will-change: transform, opacity;
-  opacity: 0.78;
+  opacity: 0.76;
+  animation-play-state: paused;
+}
+
+.terminal-aurora-overlay.is-visible .aurora-blob {
+  animation-play-state: running;
 }
 
 .aurora-top {
-  top: -22px;
+  top: -20px;
   left: 6%;
   width: 78%;
-  height: 76px;
+  height: 78px;
   background: radial-gradient(ellipse at center, #38bdf8 0%, #818cf8 48%, transparent 76%);
   animation: aurora-wave-x 5.6s ease-in-out infinite alternate;
 }
 
 .aurora-right {
   top: 6%;
-  right: -24px;
-  width: 78px;
+  right: -28px;
+  width: 74px;
   height: 82%;
-  background: radial-gradient(ellipse at center, #a855f7 0%, #f472b6 50%, transparent 76%);
+  background: radial-gradient(ellipse at center, #a855f7 0%, #f472b6 46%, transparent 74%);
   animation: aurora-wave-y 6.8s ease-in-out infinite alternate;
 }
 
 .aurora-bottom {
-  bottom: -22px;
+  bottom: -20px;
   right: 6%;
   width: 80%;
-  height: 76px;
+  height: 78px;
   background: radial-gradient(ellipse at center, #c084fc 0%, #38bdf8 48%, transparent 76%);
   animation: aurora-wave-x-rev 6.2s ease-in-out infinite alternate;
 }
 
 .aurora-left {
   bottom: 6%;
-  left: -24px;
-  width: 78px;
+  left: -20px;
+  width: 80px;
   height: 80%;
   background: radial-gradient(ellipse at center, #2dd4bf 0%, #60a5fa 50%, transparent 76%);
   animation: aurora-wave-y-rev 5.4s ease-in-out infinite alternate;
@@ -7111,6 +7121,15 @@ table th,
 [data-theme-group="light"] .aurora-blob {
   opacity: 0.68;
   filter: blur(22px);
+}
+
+[data-theme-group="light"] .aurora-right {
+  opacity: 0.56;
+}
+
+[data-theme-group="light"] .aurora-left,
+[data-theme-group="light"] .aurora-top {
+  opacity: 0.72;
 }
 
 [data-theme-group="light"] .terminal-aurora-overlay {
