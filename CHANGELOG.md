@@ -2,6 +2,28 @@
 
 本文件记录 `ssh-mcp` 各桌面端与服务端版本的主要功能更新与问题修复。
 
+## v2.9.0 (2026-12-27)
+
+### 后端与人机协作 (Agent Audit Tracking & PTY Collision Guard)
+- **审计日志持久化 `clientName` 并打通筛选联动**：
+  - `src/audit.ts` 在 `AuditEntry` / `AuditQuery` / `RecordAuditInput` 中新增 `clientName?: string`，持久化至 `audit-log.jsonl`（兼容旧日志无此字段），支持按 `clientName` 精确筛选与关键词搜索，并在分页结果中返回去重排序后的 `clients` 列表。
+  - `src/server.ts` `/api/mcp/tool` 在成功与异常两条路径均透传 `clientName`，`GET /api/audit` 支持 `?clientName=...`。
+  - 前端 `AuditView` 显示调用方 Agent 徽章与下拉筛选框，点击 `AgentInfoPopover` 中的「查看审计」可直接带上该 `clientName` 跳转过滤。
+- **多 Agent 同 PTY 并发写入碰撞提醒**：
+  - 当不同 Agent 在 8 秒内连续对同一 `shellId` 调用 `ssh_shell_write` 时，不拦截执行，在返回文本末尾附带非阻断 warning 提醒建议使用 `createNew: true` 开启独立 PTY。
+
+### 界面与体验重塑 (Single-Layer Canvas & Terminal Toolbar Polish)
+- **升级为单层圆角画布**：彻底移除旧的假工业显示器外壳（双层嵌套边框、内凹阴影、顶部传感器凹槽、假散热孔、底部 `SSH-MCP // WORKSTATION DISPLAY` 下巴与 `PWR` 灯），改为统一的 `6px` 呼吸边 + `12px` 单层圆角主画布卡片，终端内容区完全贴边铺满。
+- **统一悬停显隐极简滚动条**：通过 `:where(*) { scrollbar-width: thin; }` 消除原生宽滚动条与上下箭头，`.rail-scroll` 与 `.cmd-palette-list` 默认透明、悬停或聚焦时才浮现极细圆角滚动条。
+- **终端工具栏轻分组与状态统一**：右侧操作去掉多余独立外框，以 3 条细竖线分组（状态 / 辅助 / 信号 / 工具）；断线时 `终端 #1` 状态点同步变红并去掉重复红点与高亮绿点；修复 `.terminal-tab-new` `padding: 0 10px` 挤压导致 `+` 图标只剩 4px 的 CSS 冲突。
+- **悬浮操作栏零遮挡**：将 `.session-card-actions` 调整到卡片右上角标题行，与下方 `user@host:port` 地址保持清晰间距零遮挡。
+- **视图一致性与无障碍**：清理 `MonitorView`、`SftpView` 中硬编码的 `#94a3b8` 并补齐 `aria-label`；为 `ConfirmDeleteModal` 补齐 `role="dialog"`、`aria-modal`、`aria-labelledby`。
+
+### 架构拆分与文档同步
+- **渐进拆分 `App.tsx`**：新建 `ui/src/AppOverlays.tsx`（会话/Agent 浮层、`Ctrl+K` 命令面板）与 `ui/src/AppModals.tsx`（删除确认、新建/编辑连接、新建环境组弹窗），`App.tsx` 从 `3,367` 行精简至 `2,461` 行（净减 **906 行**）。
+- **同步文档与 AI Skill**：重写 `skills/ssh-mcp.md` 并更新 `README.md`、`README.zh-CN.md`、`DESKTOP.md`，完整对齐当前 **35 个 MCP 工具**与 **8 个 MCP 资源**。
+- **仓库卫生**：清理本地未推送的 `v2.8.0`–`v2.8.7` 旧标签。
+
 ## v2.8.8 (2026-12-26)
 
 ### 视觉微调 (Aurora Fade-Out & Balance)

@@ -10,13 +10,24 @@ import { McpSetupControl } from "./McpSetup";
 import { DARK_THEMES, LIGHT_THEMES, THEMES, applyThemeToDocument, getSavedTheme, getThemePreset, saveTheme, type ThemeId } from "./themes";
 import {
   ENV_LEVEL_META,
-  ENV_LEVEL_ORDER,
   getEnvColorStyle,
   type EnvironmentGroup,
   type EnvironmentLevel,
   type SshSession,
 } from "./envTypes";
-import { getEffectiveSnippets, type QuickSnippet } from "./snippetTypes";
+import { type QuickSnippet } from "./snippetTypes";
+import {
+  AgentInfoPopover,
+  CommandPalette,
+  SessionInfoPopover,
+  type AgentActivityInfo,
+  type ShellSession,
+} from "./AppOverlays";
+import {
+  ConfirmDeleteModal,
+  CreateGroupModal,
+  SessionFormModal,
+} from "./AppModals";
 
 const EditorView = lazy(() => import("./EditorView").then(m => ({ default: m.EditorView })));
 const SftpView = lazy(() => import("./SftpView").then(m => ({ default: m.SftpView })));
@@ -28,25 +39,8 @@ const AuditView = lazy(() => import("./AuditView").then(m => ({ default: m.Audit
 gsap.registerPlugin(useGSAP);
 import {
   Activity, Bot, ChevronDown, ChevronLeft, ChevronRight, FileText, FolderPlus, GripVertical, History, Info, Layers, NotebookText,
-  Pencil, Plus, Server, Search, ShieldCheck, Sparkles, TerminalSquare, Trash2, Key, Lock, X, Globe, Palette
+  Pencil, Plus, Server, Search, ShieldCheck, TerminalSquare, Trash2, Globe, Palette
 } from "lucide-react";
-
-interface AgentActivityInfo {
-  clientName: string;
-  tool: string;
-  sessionId?: string;
-  shellId?: string;
-  active: boolean;
-  updatedAt: number;
-}
-
-interface ShellSession {
-  id: string;
-  sessionId: string;
-  closed: boolean;
-  age: number;
-  keepAlive?: boolean;
-}
 
 interface SessionPayload {
   name: string;
@@ -382,10 +376,10 @@ export default function App() {
   const [agentActivityBySession, setAgentActivityBySession] = useState<Record<string, AgentActivityInfo[]>>({});
   const [agentActivityByShell, setAgentActivityByShell] = useState<Record<string, AgentActivityInfo[]>>({});
   const [agentPopover, setAgentPopover] = useState<{ sessionId: string; sessionLabel: string; top: number; left: number } | null>(null);
+  const [auditClientFilter, setAuditClientFilter] = useState<string>("");
   const agentPopoverRef = useRef<HTMLDivElement>(null);
   const [sessionInfoPopover, setSessionInfoPopover] = useState<{ sessionId: string; top: number; left: number } | null>(null);
   const sessionInfoPopoverRef = useRef<HTMLDivElement>(null);
-  const [copiedSessionField, setCopiedSessionField] = useState("");
   const [activityNow, setActivityNow] = useState<number>(() => Date.now());
   const [pendingSnippetRun, setPendingSnippetRun] = useState<{ nonce: number; snippet: QuickSnippet; insertOnly?: boolean } | null>(null);
   const snippetsMigratedRef = useRef(false);
@@ -2120,6 +2114,7 @@ export default function App() {
                             sessions={sessions}
                             groups={groups}
                             refreshKey={auditRefreshKey}
+                            initialClientFilter={auditClientFilter}
                             onDataMutated={() => setRefreshNonce(n => n + 1)}
                           />
                         </Suspense>
@@ -2169,1049 +2164,157 @@ export default function App() {
               )}
                 </div>
               </div>
-              <div className="monitor-chin" aria-hidden="true">
-                <div className="monitor-chin-vents">
-                  <i /><i /><i /><i />
-                </div>
-                <span className="monitor-chin-brand">SSH-MCP // WORKSTATION DISPLAY</span>
-                <div className="monitor-chin-leds">
-                  <span className={`monitor-chin-led ${sessions.find((s) => s.id === selectedSessionId)?.connected ? "is-on" : ""}`} />
-                  <em>PWR</em>
-                </div>
-              </div>
             </div>
           </div>
         )}
       </div>
 
       {/* ===== Confirm Delete Modal ===== */}
-      <AnimatePresence>
-        {confirmTarget && (
-          <motion.div 
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.16 }}
-            onClick={(e) => { if (e.target === e.currentTarget) setConfirmTarget(null); }}
-            style={{
-              position: "fixed",
-              top: 0,
-              left: 0,
-              width: "100vw",
-              height: "100vh",
-              background: "rgba(0,0,0,0.75)",
-              backdropFilter: "blur(6px)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              zIndex: 1100,
-            }}
-          >
-            <motion.div 
-              className="shadcn-card"
-              initial={{ opacity: 0, scale: 0.94, y: 16 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 12 }}
-              transition={{ type: "spring", damping: 25, stiffness: 350 }}
-              style={{
-                width: "420px",
-                padding: "24px",
-                display: "flex",
-                flexDirection: "column",
-                gap: "16px",
-                boxShadow: "0 24px 48px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px hsl(var(--border))",
-              }}
-            >
-              {/* Icon + Title */}
-              <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                <div style={{
-                  width: "40px",
-                  height: "40px",
-                  borderRadius: "50%",
-                  background: "hsl(var(--destructive) / 0.1)",
-                  border: "1px solid hsl(var(--destructive) / 0.3)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  fontSize: "18px",
-                  flexShrink: 0,
-                }}>⚠️</div>
-                <div>
-                  <div style={{ fontSize: "16px", fontWeight: 600, color: "hsl(var(--foreground))" }}>
-                    {t("confirmDeleteTitle")}
-                  </div>
-                  <div style={{ fontSize: "12px", color: "hsl(var(--muted-foreground))" }}>
-                    {t("confirmDeleteHint")}
-                  </div>
-                </div>
-              </div>
-
-              {/* Session name highlight */}
-              <div className="shadcn-card" style={{
-                background: "hsl(var(--destructive) / 0.05)",
-                borderColor: "hsl(var(--destructive) / 0.2)",
-                padding: "10px 14px",
-                display: "flex",
-                alignItems: "center",
-                gap: "8px",
-              }}>
-                <span style={{ color: "#94a3b8", display: "inline-flex", alignItems: "center" }}><Server size={16} /></span>
-                <div>
-                  <div style={{ fontSize: "13px", fontWeight: 600, color: "hsl(var(--foreground))" }}>
-                    {confirmTarget.label}
-                  </div>
-                  <div style={{ fontSize: "10px", color: "hsl(var(--muted-foreground))", marginTop: "2px" }}>
-                    ID: {confirmTarget.id}
-                  </div>
-                </div>
-              </div>
-
-              {/* Buttons */}
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
-                <button
-                  onClick={() => setConfirmTarget(null)}
-                  className="shadcn-btn shadcn-btn-outline"
-                  style={{ padding: "8px 16px" }}
-                >
-                  {t("cancelBtn")}
-                </button>
-                <button
-                  onClick={handleConfirmDelete}
-                  className="shadcn-btn shadcn-btn-destructive"
-                  style={{ padding: "8px 18px" }}
-                >
-                  {t("confirmDeleteBtn")}
-                </button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <ConfirmDeleteModal
+        target={confirmTarget}
+        lang={lang}
+        onCancel={() => setConfirmTarget(null)}
+        onConfirm={handleConfirmDelete}
+      />
 
       {/* Create / Edit Connection Modal */}
-      <AnimatePresence>
-        {showCreateModal && (
-          <motion.div 
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
-            onClick={(e) => { if (e.target === e.currentTarget) { setShowCreateModal(false); resetSessionForm(); } }}
-            style={{
-              position: "fixed",
-              inset: 0,
-              padding: "16px",
-              background: "rgba(0,0,0,0.75)",
-              backdropFilter: "blur(6px)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              zIndex: 1000,
-              boxSizing: "border-box",
-            }}
-          >
-            <motion.form
-              onSubmit={handleConnect}
-              className="shadcn-card"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="ssh-session-modal-title"
-              initial={{ opacity: 0, scale: 0.95, y: 16 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96, y: 12 }}
-              transition={{ type: "spring", damping: 26, stiffness: 360 }}
-              style={{
-                width: "min(480px, 100%)",
-                maxHeight: "90vh",
-                overflowY: "auto",
-                padding: "22px 24px",
-                display: "flex",
-                flexDirection: "column",
-                gap: "14px",
-                boxShadow: "0 24px 48px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px hsl(var(--border))",
-              }}
-            >
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
-              <h3 id="ssh-session-modal-title" style={{ fontSize: "16px", fontWeight: 600, margin: 0, color: "hsl(var(--foreground))" }}>
-                {editingSessionId ? t("editSession") : t("connectNewSession")}
-              </h3>
-              <button
-                type="button"
-                onClick={() => { setShowCreateModal(false); resetSessionForm(); }}
-                className="shadcn-btn shadcn-btn-ghost"
-                style={{ width: "28px", height: "28px", padding: 0, color: "hsl(var(--muted-foreground))" }}
-                aria-label={t("cancelBtn")}
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            {connectError && (
-              <div style={{
-                background: "hsl(var(--destructive) / 0.1)",
-                border: "1px solid hsl(var(--destructive) / 0.3)",
-                color: "hsl(var(--foreground))",
-                borderRadius: "6px",
-                padding: "10px 12px",
-                fontSize: "13px",
-                lineHeight: "1.4",
-              }}>
-                <strong>{t("connectFailed")}:</strong> {connectError}
-              </div>
-            )}
-
-            <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-              <label style={{ fontSize: "12px", color: "hsl(var(--muted-foreground))" }}>{t("sessionName")}</label>
-              <input
-                type="text"
-                placeholder={t("sessionNamePlaceholder")}
-                value={sessionNameInput}
-                onChange={e => setSessionNameInput(e.target.value)}
-                className="shadcn-input"
-              />
-            </div>
-
-            <div style={{ display: "flex", gap: "12px" }}>
-              <div style={{ display: "flex", flexDirection: "column", gap: "6px", flex: 1 }}>
-                <label style={{ fontSize: "12px", color: "hsl(var(--muted-foreground))" }}>{t("envGroupLabel")}</label>
-                <select
-                  value={sessionGroupIdInput}
-                  onChange={e => setSessionGroupIdInput(e.target.value)}
-                  className="shadcn-input"
-                >
-                  <option value="">{lang === "zh" ? "未分组 (Ungrouped)" : "Ungrouped"}</option>
-                  {groups.map(g => (
-                    <option key={g.id} value={g.id}>
-                      [{ENV_LEVEL_META[g.environment].short}] {g.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: "6px", flex: 1 }}>
-                <label style={{ fontSize: "12px", color: "hsl(var(--muted-foreground))" }}>{t("nodeRoleLabel")}</label>
-                <input
-                  type="text"
-                  placeholder={t("nodeRolePlaceholder")}
-                  value={sessionRoleInput}
-                  onChange={e => setSessionRoleInput(e.target.value)}
-                  className="shadcn-input"
-                />
-              </div>
-            </div>
-
-            <div style={{ display: "flex", gap: "12px" }}>
-              <div style={{ display: "flex", flexDirection: "column", gap: "6px", flex: 1 }}>
-                <label style={{ fontSize: "12px", color: "hsl(var(--muted-foreground))" }}>{t("host")} *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="12.34.56.78"
-                  value={hostInput}
-                  onChange={e => setHostInput(e.target.value)}
-                  className="shadcn-input"
-                />
-              </div>
-
-              <div style={{ display: "flex", flexDirection: "column", gap: "6px", width: "136px", flexShrink: 0 }}>
-                <label style={{ fontSize: "12px", color: "hsl(var(--muted-foreground))" }}>{t("port")} *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="22"
-                  value={portInput}
-                  onChange={e => setPortInput(e.target.value)}
-                  className="shadcn-input"
-                />
-                <div style={{ display: "flex", gap: "5px", marginTop: "2px" }}>
-                  {["22", "2222", "2200"].map(p => (
-                    <button
-                      key={p}
-                      type="button"
-                      onClick={() => setPortInput(p)}
-                      className={`port-preset-chip ${portInput === p ? "is-active" : ""}`}
-                    >
-                      :{p}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-              <label style={{ fontSize: "12px", color: "hsl(var(--muted-foreground))" }}>{t("username")} *</label>
-              <input
-                type="text"
-                required
-                placeholder="root"
-                value={usernameInput}
-                onChange={e => setUsernameInput(e.target.value)}
-                className="shadcn-input"
-              />
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-              <label style={{ fontSize: "12px", color: "hsl(var(--muted-foreground))" }}>{t("authMethod")}</label>
-              <div style={{ display: "flex", gap: "6px", background: "hsl(var(--secondary))", padding: "3px", borderRadius: "8px" }}>
-                <button
-                  type="button"
-                  onClick={() => setAuthMethodInput("password")}
-                  className={`shadcn-btn ${authMethodInput === "password" ? "shadcn-btn-primary" : "shadcn-btn-ghost"}`}
-                  style={{ flex: 1, height: "30px", fontSize: "12px", gap: "6px" }}
-                >
-                  <Lock size={13} /> {t("authPassword")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAuthMethodInput("privateKey")}
-                  className={`shadcn-btn ${authMethodInput === "privateKey" ? "shadcn-btn-primary" : "shadcn-btn-ghost"}`}
-                  style={{ flex: 1, height: "30px", fontSize: "12px", gap: "6px" }}
-                >
-                  <Key size={13} /> {t("authPrivateKey")}
-                </button>
-              </div>
-            </div>
-
-            {authMethodInput === "password" ? (
-              <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                <label style={{ fontSize: "12px", color: "hsl(var(--muted-foreground))" }}>{t("password")} *</label>
-                <input
-                  type="password"
-                  required={!editingSessionId || authMethodInput !== initialAuthMethod}
-                  placeholder="••••••••"
-                  value={passwordInput}
-                  onChange={e => setPasswordInput(e.target.value)}
-                  className="shadcn-input"
-                />
-                {editingSessionId && authMethodInput === initialAuthMethod && (
-                  <div style={{ fontSize: "11px", color: "hsl(var(--muted-foreground))" }}>{t("keepCurrentSecret")}</div>
-                )}
-              </div>
-            ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                <label style={{ fontSize: "12px", color: "hsl(var(--muted-foreground))" }}>{t("privateKey")} *</label>
-                <textarea
-                  required={!editingSessionId || authMethodInput !== initialAuthMethod}
-                  rows={5}
-                  placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
-                  value={privateKeyInput}
-                  onChange={e => setPrivateKeyInput(e.target.value)}
-                  className="shadcn-input"
-                  style={{
-                    fontFamily: "monospace",
-                    resize: "none",
-                  }}
-                />
-                {editingSessionId && authMethodInput === initialAuthMethod && (
-                  <div style={{ fontSize: "11px", color: "hsl(var(--muted-foreground))" }}>{t("keepCurrentSecret")}</div>
-                )}
-              </div>
-            )}
-
-            {/* Proxy Setting Toggle */}
-            <div style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: "8px",
-              padding: "10px 12px",
-              borderRadius: "8px",
-              background: "hsl(var(--secondary) / 0.5)",
-              border: "1px solid hsl(var(--border) / 0.6)",
-            }}>
-              <label style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                cursor: "pointer",
-                fontSize: "12px",
-                fontWeight: 600,
-                color: "hsl(var(--foreground))",
-                userSelect: "none",
-              }}>
-                <span style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                  <Globe size={14} style={{ color: proxyEnabledInput ? "hsl(var(--primary))" : "hsl(var(--muted-foreground))" }} />
-                  {t("useProxy")}
-                </span>
-                <input
-                  type="checkbox"
-                  checked={proxyEnabledInput}
-                  onChange={e => setProxyEnabledInput(e.target.checked)}
-                  style={{
-                    cursor: "pointer",
-                    width: "16px",
-                    height: "16px",
-                    accentColor: "hsl(var(--primary))",
-                  }}
-                />
-              </label>
-
-              {proxyEnabledInput && (
-                <>
-                  <div style={{ display: "flex", flexDirection: "column", gap: "4px", marginTop: "2px" }}>
-                    <label style={{ fontSize: "11px", color: "hsl(var(--muted-foreground))" }}>
-                      {lang === "zh" ? "自定义代理地址（可选，留空使用全局代理）" : "Custom Proxy URL (optional, leave blank for global proxy)"}
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="socks5://127.0.0.1:1080 / http://user:pass@127.0.0.1:7890"
-                      value={proxyUrlInput}
-                      onChange={e => setProxyUrlInput(e.target.value)}
-                      className="shadcn-input"
-                      style={{ height: "32px", fontSize: "12px" }}
-                    />
-                  </div>
-                  <div style={{
-                    display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  padding: "8px 10px",
-                  borderRadius: "6px",
-                  background: "hsl(var(--muted) / 0.4)",
-                  border: "1px dashed hsl(var(--border))",
-                  fontSize: "11px",
-                  color: "hsl(var(--muted-foreground))",
-                  marginTop: "4px",
-                  gap: "8px",
-                }}>
-                  <span style={{ lineHeight: "1.4" }}>{t("proxyEnabledHint")}</span>
-                  {window.sshMcpDesktop && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowCreateModal(false);
-                        window.dispatchEvent(new CustomEvent("open-desktop-settings"));
-                      }}
-                      style={{
-                        background: "transparent",
-                        border: "none",
-                        color: "hsl(var(--primary))",
-                        fontSize: "11px",
-                        cursor: "pointer",
-                        padding: "2px 4px",
-                        textDecoration: "underline",
-                        whiteSpace: "nowrap",
-                        fontWeight: 600,
-                      }}
-                    >
-                      {t("goToSettings")}
-                    </button>
-                  )}
-                  </div>
-                </>
-              )}
-            </div>
-
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "12px" }}>
-              <button
-                type="button"
-                onClick={() => { setShowCreateModal(false); resetSessionForm(); }}
-                className="shadcn-btn shadcn-btn-outline"
-                style={{ padding: "8px 16px" }}
-              >
-                {t("cancelBtn")}
-              </button>
-              <button
-                type="submit"
-                className="shadcn-btn shadcn-btn-primary"
-                disabled={connectLoading}
-                style={{ padding: "8px 24px" }}
-              >
-                {connectLoading ? t("connecting") : editingSessionId ? t("saveSession") : t("connectBtn")}
-              </button>
-            </div>
-            </motion.form>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <SessionFormModal
+        open={showCreateModal}
+        lang={lang}
+        groups={groups}
+        editingSessionId={editingSessionId}
+        connectLoading={connectLoading}
+        connectError={connectError}
+        sessionNameInput={sessionNameInput}
+        sessionGroupIdInput={sessionGroupIdInput}
+        sessionRoleInput={sessionRoleInput}
+        hostInput={hostInput}
+        portInput={portInput}
+        usernameInput={usernameInput}
+        authMethodInput={authMethodInput}
+        initialAuthMethod={initialAuthMethod}
+        passwordInput={passwordInput}
+        privateKeyInput={privateKeyInput}
+        proxyEnabledInput={proxyEnabledInput}
+        proxyUrlInput={proxyUrlInput}
+        onClose={() => { setShowCreateModal(false); resetSessionForm(); }}
+        onSubmit={handleConnect}
+        onSessionNameChange={setSessionNameInput}
+        onSessionGroupIdChange={setSessionGroupIdInput}
+        onSessionRoleChange={setSessionRoleInput}
+        onHostChange={setHostInput}
+        onPortChange={setPortInput}
+        onUsernameChange={setUsernameInput}
+        onAuthMethodChange={setAuthMethodInput}
+        onPasswordChange={setPasswordInput}
+        onPrivateKeyChange={setPrivateKeyInput}
+        onProxyEnabledChange={setProxyEnabledInput}
+        onProxyUrlChange={setProxyUrlInput}
+        onOpenDesktopSettings={() => {
+          setShowCreateModal(false);
+          window.dispatchEvent(new CustomEvent("open-desktop-settings"));
+        }}
+      />
 
       {/* Create Environment Group Modal */}
-      <AnimatePresence>
-        {showCreateGroupModal && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.16 }}
-            onClick={(e) => { if (e.target === e.currentTarget) setShowCreateGroupModal(false); }}
-            style={{
-              position: "fixed",
-              inset: 0,
-              padding: "16px",
-              background: "rgba(0,0,0,0.75)",
-              backdropFilter: "blur(6px)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              zIndex: 1050,
-              boxSizing: "border-box",
-            }}
-          >
-            <motion.form
-              onSubmit={handleCreateGroup}
-              className="shadcn-card"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="create-env-group-title"
-              initial={{ opacity: 0, scale: 0.95, y: 16 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96, y: 12 }}
-              transition={{ type: "spring", damping: 26, stiffness: 360 }}
-              style={{
-                width: "min(520px, 100%)",
-                maxHeight: "90vh",
-                overflowY: "auto",
-                padding: "22px 24px",
-                display: "flex",
-                flexDirection: "column",
-                gap: "14px",
-                boxShadow: "0 24px 48px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px hsl(var(--border))",
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                  <span className="env-workspace-icon" style={{ width: "30px", height: "30px" }}>
-                    <FolderPlus size={15} />
-                  </span>
-                  <h3 id="create-env-group-title" style={{ fontSize: "16px", fontWeight: 600, margin: 0, color: "hsl(var(--foreground))" }}>
-                    {t("newGroup")}
-                  </h3>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowCreateGroupModal(false)}
-                  className="shadcn-btn shadcn-btn-ghost"
-                  style={{ width: "28px", height: "28px", padding: 0, color: "hsl(var(--muted-foreground))" }}
-                  aria-label={t("cancelBtn")}
-                >
-                  <X size={16} />
-                </button>
-              </div>
-
-              {createGroupError && (
-                <div className="env-error-banner" role="alert">
-                  <span>{createGroupError}</span>
-                </div>
-              )}
-
-              <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                <label className="env-field-label">
-                  {lang === "zh" ? "环境组名称 *" : "Environment Group Name *"}
-                </label>
-                <input
-                  type="text"
-                  required
-                  autoFocus
-                  className="shadcn-input"
-                  placeholder={lang === "zh" ? "例如：电商主站 · 生产集群 / GPU 推理实验环境" : "e.g. Production E-Commerce / GPU Inference Lab"}
-                  value={newGroupName}
-                  onChange={e => setNewGroupName(e.target.value)}
-                />
-              </div>
-
-              <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                <label className="env-field-label">
-                  {lang === "zh" ? "环境等级" : "Environment Tier"}
-                </label>
-                <div className="env-tier-selector">
-                  {ENV_LEVEL_ORDER.map(lvl => (
-                    <button
-                      key={lvl}
-                      type="button"
-                      className={`env-tier-choice is-${lvl} ${newGroupEnv === lvl ? "is-active" : ""}`}
-                      onClick={() => setNewGroupEnv(lvl)}
-                    >
-                      <i />
-                      <span>{lang === "zh" ? ENV_LEVEL_META[lvl].labelZh : ENV_LEVEL_META[lvl].labelEn}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                <label className="env-field-label">
-                  {lang === "zh" ? "一句话摘要（可选）" : "Summary (optional)"}
-                </label>
-                <input
-                  type="text"
-                  className="shadcn-input"
-                  placeholder={lang === "zh" ? "简述这套环境的业务用途与核心组件" : "Brief purpose and core components of this environment"}
-                  value={newGroupSummary}
-                  onChange={e => setNewGroupSummary(e.target.value)}
-                />
-              </div>
-
-              <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                <label className="env-field-label">
-                  {lang === "zh" ? "共享操作注意事项（可选）" : "Shared Operational Guidelines (optional)"}
-                </label>
-                <textarea
-                  rows={3}
-                  className="shadcn-input env-textarea"
-                  placeholder={lang === "zh" ? "例如：变更前备份；重启服务前通知值班..." : "e.g. Back up before schema changes; drain traffic before restart..."}
-                  value={newGroupInstructions}
-                  onChange={e => setNewGroupInstructions(e.target.value)}
-                />
-              </div>
-
-              {sessions.length > 0 && (
-                <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                  <label className="env-field-label">
-                    {lang === "zh" ? "将现有服务器归入此环境（可选）" : "Assign existing servers (optional)"}
-                  </label>
-                  <div className="env-modal-member-list">
-                    {sessions.map(s => {
-                      const checked = newGroupMemberIds.includes(s.id);
-                      return (
-                        <label key={s.id} className={`env-modal-member-item ${checked ? "is-checked" : ""}`}>
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={e => {
-                              if (e.target.checked) {
-                                setNewGroupMemberIds(prev => [...prev, s.id]);
-                              } else {
-                                setNewGroupMemberIds(prev => prev.filter(id => id !== s.id));
-                              }
-                            }}
-                          />
-                          <span>
-                            <strong>{s.label}</strong>
-                            <small>{s.username}@{s.host}:{s.port}</small>
-                          </span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "6px" }}>
-                <button
-                  type="button"
-                  onClick={() => setShowCreateGroupModal(false)}
-                  className="shadcn-btn shadcn-btn-outline"
-                  style={{ padding: "8px 16px" }}
-                >
-                  {t("cancelBtn")}
-                </button>
-                <button
-                  type="submit"
-                  className="shadcn-btn shadcn-btn-primary"
-                  disabled={createGroupLoading || !newGroupName.trim()}
-                  style={{ padding: "8px 22px" }}
-                >
-                  {createGroupLoading
-                    ? (lang === "zh" ? "创建中..." : "Creating...")
-                    : (lang === "zh" ? "创建环境组" : "Create Group")}
-                </button>
-              </div>
-            </motion.form>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <CreateGroupModal
+        open={showCreateGroupModal}
+        lang={lang}
+        sessions={sessions}
+        createGroupLoading={createGroupLoading}
+        createGroupError={createGroupError}
+        newGroupName={newGroupName}
+        newGroupEnv={newGroupEnv}
+        newGroupSummary={newGroupSummary}
+        newGroupInstructions={newGroupInstructions}
+        newGroupMemberIds={newGroupMemberIds}
+        onClose={() => setShowCreateGroupModal(false)}
+        onSubmit={handleCreateGroup}
+        onNameChange={setNewGroupName}
+        onEnvChange={setNewGroupEnv}
+        onSummaryChange={setNewGroupSummary}
+        onInstructionsChange={setNewGroupInstructions}
+        onMemberIdsChange={setNewGroupMemberIds}
+      />
 
       {/* Session Info Quick Popover */}
-      <AnimatePresence>
-        {sessionInfoPopover && (() => {
-          const infoSess = sessions.find(s => s.id === sessionInfoPopover.sessionId);
-          if (!infoSess) return null;
-          const infoGroup = infoSess.groupId ? groups.find(g => g.id === infoSess.groupId) : undefined;
-          const infoAgents = getSessionAgentActivities(infoSess.id);
-          const shellCount = shells.filter(sh => sh.sessionId === infoSess.id && !sh.closed).length;
-          const copyField = (field: string, text: string) => {
-            void navigator.clipboard?.writeText(text);
-            setCopiedSessionField(field);
-            setTimeout(() => setCopiedSessionField(""), 1200);
-          };
-          const addr = `${infoSess.username}@${infoSess.host}:${infoSess.port}`;
-          return (
-            <motion.div
-              ref={sessionInfoPopoverRef}
-              className="agent-info-popover session-info-popover"
-              style={{ top: `${sessionInfoPopover.top}px`, left: `${sessionInfoPopover.left}px` }}
-              initial={{ opacity: 0, scale: 0.94, x: -6 }}
-              animate={{ opacity: 1, scale: 1, x: 0 }}
-              exit={{ opacity: 0, scale: 0.94, x: -6 }}
-              transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
-              role="dialog"
-              aria-label={lang === "zh" ? "会话信息" : "Session info"}
-            >
-              <div className="agent-info-popover-head">
-                <div className="agent-info-popover-title">
-                  <span className={`session-health ${infoSess.connected ? "is-online" : ""}`}><i /></span>
-                  <strong>{infoSess.label}</strong>
-                  {infoGroup && (
-                    <span
-                      className={`env-tier-pill is-${infoGroup.environment}${getEnvColorStyle(infoGroup.environment, infoGroup.color) ? " has-custom-color" : ""}`}
-                      style={getEnvColorStyle(infoGroup.environment, infoGroup.color)}
-                    >
-                      <i />
-                      {infoGroup.name}
-                    </span>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  className="agent-info-close-btn"
-                  onClick={() => setSessionInfoPopover(null)}
-                  aria-label="Close"
-                >
-                  <X size={12} />
-                </button>
-              </div>
-              <div className="session-info-kv">
-                <div className="session-info-kv-row">
-                  <span>{lang === "zh" ? "连接" : "Host"}</span>
-                  <button type="button" onClick={() => copyField("addr", addr)} title={lang === "zh" ? "点击复制" : "Click to copy"}>
-                    <code>{addr}</code>
-                    <small>{copiedSessionField === "addr" ? "✓" : ""}</small>
-                  </button>
-                </div>
-                <div className="session-info-kv-row">
-                  <span>ID</span>
-                  <button type="button" onClick={() => copyField("id", infoSess.id)} title={lang === "zh" ? "点击复制 Session ID" : "Copy session ID"}>
-                    <code>{infoSess.id}</code>
-                    <small>{copiedSessionField === "id" ? "✓" : ""}</small>
-                  </button>
-                </div>
-                <div className="session-info-kv-row">
-                  <span>{lang === "zh" ? "认证" : "Auth"}</span>
-                  <span>{infoSess.authType === "privateKey" ? (lang === "zh" ? "私钥" : "Private Key") : (lang === "zh" ? "密码" : "Password")} · {shellCount} PTY</span>
-                </div>
-                {infoSess.role && (
-                  <div className="session-info-kv-row">
-                    <span>{lang === "zh" ? "角色" : "Role"}</span>
-                    <span>{infoSess.role}</span>
-                  </div>
-                )}
-                {infoSess.summary && (
-                  <div className="session-info-summary">{infoSess.summary}</div>
-                )}
-                {infoAgents.length > 0 && (
-                  <div className="session-info-kv-row">
-                    <span>Agent</span>
-                    <span>{infoAgents.map(a => a.clientName).join(", ")}</span>
-                  </div>
-                )}
-              </div>
-              <div className="agent-info-item-actions" style={{ justifyContent: "flex-end" }}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedSessionId(infoSess.id);
-                    if (infoSess.groupId) setFocusedGroupId(infoSess.groupId);
-                    setActiveTab("environment");
-                    setSessionInfoPopover(null);
-                  }}
-                >
-                  {lang === "zh" ? "查看档案" : "Dossier"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSessionInfoPopover(null);
-                    openEditModal(infoSess);
-                  }}
-                >
-                  {lang === "zh" ? "编辑连接" : "Edit"}
-                </button>
-              </div>
-            </motion.div>
-          );
-        })()}
-      </AnimatePresence>
+      <SessionInfoPopover
+        popover={sessionInfoPopover}
+        popoverRef={sessionInfoPopoverRef}
+        sessions={sessions}
+        groups={groups}
+        shells={shells}
+        lang={lang}
+        getSessionAgentActivities={getSessionAgentActivities}
+        onClose={() => setSessionInfoPopover(null)}
+        onOpenDossier={(infoSess) => {
+          setSelectedSessionId(infoSess.id);
+          if (infoSess.groupId) setFocusedGroupId(infoSess.groupId);
+          setActiveTab("environment");
+          setSessionInfoPopover(null);
+        }}
+        onEdit={(infoSess) => {
+          setSessionInfoPopover(null);
+          openEditModal(infoSess);
+        }}
+      />
 
       {/* Active AI Agents Info Popover */}
-      <AnimatePresence>
-        {agentPopover && (() => {
-          const list = getSessionAgentActivities(agentPopover.sessionId);
-          return (
-            <motion.div
-              ref={agentPopoverRef}
-              className="agent-info-popover"
-              style={{ top: `${agentPopover.top}px`, left: `${agentPopover.left}px` }}
-              initial={{ opacity: 0, scale: 0.94, x: -6 }}
-              animate={{ opacity: 1, scale: 1, x: 0 }}
-              exit={{ opacity: 0, scale: 0.94, x: -6 }}
-              transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
-              role="dialog"
-              aria-label={lang === "zh" ? "活跃 Agent 信息" : "Active agents"}
-            >
-              <div className="agent-info-popover-head">
-                <div className="agent-info-popover-title">
-                  <i className="session-agent-aurora-dot" aria-hidden="true" />
-                  <strong>{agentPopover.sessionLabel}</strong>
-                  <span>{lang === "zh" ? `${list.length} 个 Agent` : `${list.length} agent(s)`}</span>
-                </div>
-                <button
-                  type="button"
-                  className="agent-info-close-btn"
-                  onClick={() => setAgentPopover(null)}
-                  aria-label="Close"
-                >
-                  <X size={12} />
-                </button>
-              </div>
-              {list.length === 0 ? (
-                <div className="agent-info-empty">
-                  {lang === "zh" ? "暂无近期活跃的 Agent" : "No recently active agents"}
-                </div>
-              ) : (
-                <div className="agent-info-list">
-                  {list.map((agent) => {
-                    const secAgo = Math.max(0, Math.floor((activityNow - agent.updatedAt) / 1000));
-                    const timeLabel = agent.active
-                      ? (lang === "zh" ? "执行中" : "Running")
-                      : secAgo < 3
-                        ? (lang === "zh" ? "刚刚" : "just now")
-                        : (lang === "zh" ? `${secAgo} 秒前` : `${secAgo}s ago`);
-                    return (
-                      <div key={agent.clientName} className={`agent-info-item${agent.active ? " is-active" : ""}`}>
-                        <div className="agent-info-item-top">
-                          <Bot size={12} />
-                          <strong>{agent.clientName}</strong>
-                          <span className={`agent-info-status${agent.active ? " is-active" : ""}`}>
-                            {timeLabel}
-                          </span>
-                        </div>
-                        <div className="agent-info-item-meta">
-                          <code>{agent.tool}</code>
-                          {agent.shellId && <span className="agent-info-shell">{agent.shellId}</span>}
-                        </div>
-                        <div className="agent-info-item-actions">
-                          {agent.shellId && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSelectedSessionId(agentPopover.sessionId);
-                                setActiveShellId(agent.shellId!);
-                                setActiveTab("terminal");
-                                setAgentPopover(null);
-                              }}
-                            >
-                              {lang === "zh" ? "查看终端" : "Open PTY"}
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedSessionId(agentPopover.sessionId);
-                              setActiveTab("audit");
-                              setAgentPopover(null);
-                            }}
-                          >
-                            {lang === "zh" ? "查看审计" : "Audit"}
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </motion.div>
-          );
-        })()}
-      </AnimatePresence>
+      <AgentInfoPopover
+        popover={agentPopover}
+        popoverRef={agentPopoverRef}
+        lang={lang}
+        activityNow={activityNow}
+        getSessionAgentActivities={getSessionAgentActivities}
+        onClose={() => setAgentPopover(null)}
+        onOpenShell={(sessionId, shellId) => {
+          setSelectedSessionId(sessionId);
+          setActiveShellId(shellId);
+          setActiveTab("terminal");
+          setAgentPopover(null);
+        }}
+        onOpenAudit={(sessionId, clientName) => {
+          setSelectedSessionId(sessionId);
+          setAuditClientFilter(clientName ?? "");
+          setActiveTab("audit");
+          setAgentPopover(null);
+        }}
+      />
 
       {/* Command Palette (Ctrl+K) */}
-      <AnimatePresence>
-        {commandPaletteOpen && (() => {
-          const allCommands = [
-            ...groups.map(group => ({
-              id: `group:${group.id}`,
-              label: `${lang === "zh" ? "环境档案" : "Environment"}: ${group.name}`,
-              meta: `${ENV_LEVEL_META[group.environment].short} · ${group.memberCount} ${lang === "zh" ? "节点" : "nodes"}`,
-              icon: <Layers size={14} style={{ color: "hsl(var(--primary))" }} />,
-              run: () => openGroupDossier(group),
-            })),
-            ...sessions.map(sess => ({
-              id: `session:${sess.id}`,
-              label: sess.label,
-              meta: `${sess.groupName ? `[${sess.groupName}] ` : ""}${sess.username}@${sess.host}:${sess.port}`,
-              icon: <Server size={14} style={{ color: sess.connected ? "#2dd4bf" : "#64748b" }} />,
-              run: () => {
-                setSelectedSessionId(sess.id);
-                setActiveTab("terminal");
-              },
-            })),
-            ...(selectedSessionId ? [
-              {
-                id: "view:terminal",
-                label: t("tabTerminal"),
-                meta: lang === "zh" ? "切换视图" : "Switch view",
-                icon: <TerminalSquare size={14} />,
-                run: () => setActiveTab("terminal"),
-              },
-              {
-                id: "view:sftp",
-                label: t("tabSftp"),
-                meta: lang === "zh" ? "切换视图" : "Switch view",
-                icon: <FileText size={14} />,
-                run: () => setActiveTab("sftp"),
-              },
-              {
-                id: "view:monitor",
-                label: t("tabMonitor"),
-                meta: lang === "zh" ? "切换视图" : "Switch view",
-                icon: <Activity size={14} />,
-                run: () => setActiveTab("monitor"),
-              },
-              {
-                id: "view:environment",
-                label: t("tabEnvironment"),
-                meta: lang === "zh" ? "切换视图" : "Switch view",
-                icon: <Layers size={14} />,
-                run: () => setActiveTab("environment"),
-              },
-              {
-                id: "view:audit",
-                label: t("tabAudit"),
-                meta: lang === "zh" ? "切换视图" : "Switch view",
-                icon: <History size={14} />,
-                run: () => setActiveTab("audit"),
-              },
-              {
-                id: "action:new-shell",
-                label: t("terminalNewTab"),
-                meta: lang === "zh" ? "当前会话" : "Current session",
-                icon: <Plus size={14} />,
-                run: () => {
-                  setActiveTab("terminal");
-                  void handleOpenShell();
-                },
-              },
-              ...(effectiveActiveShellId ? (() => {
-                const activeSession = sessions.find(s => s.id === selectedSessionId) ?? null;
-                const effSnippets = getEffectiveSnippets(snippets, activeSession?.id ?? selectedSessionId, activeSession?.groupId ?? null);
-                return effSnippets.map(snippet => ({
-                  id: `snippet:${snippet.id}`,
-                  label: `${snippet.pinned ? "★ " : ""}${snippet.label}`,
-                  meta: `${snippet.scope === "session" ? (lang === "zh" ? "会话命令" : "Session") : snippet.scope === "group" ? (lang === "zh" ? "环境命令" : "Group") : (lang === "zh" ? "全局命令" : "Global")}${snippet.updatedBy === "ai" ? " · AI" : ""} · ${snippet.cmd}`,
-                  icon: <Sparkles size={14} style={{ color: snippet.updatedBy === "ai" ? "#a855f7" : "hsl(var(--primary))" }} />,
-                  run: () => {
-                    setActiveTab("terminal");
-                    setPendingSnippetRun(prev => ({ nonce: (prev?.nonce ?? 0) + 1, snippet }));
-                  },
-                }));
-              })() : []),
-            ] : []),
-            {
-              id: "action:new-group",
-              label: t("newGroup"),
-              meta: lang === "zh" ? "环境分组" : "Environment",
-              icon: <FolderPlus size={14} />,
-              run: () => openCreateGroupModal(selectedSessionId || undefined),
-            },
-            {
-              id: "action:new-session",
-              label: t("connectNewSession"),
-              meta: "SSH",
-              icon: <Plus size={14} />,
-              run: () => openCreateModal(),
-            },
-            {
-              id: "action:toggle-lang",
-              label: lang === "zh" ? "Switch to English" : "切换为中文",
-              meta: lang === "zh" ? "语言" : "Language",
-              icon: <Globe size={14} />,
-              run: () => setLang(prev => prev === "zh" ? "en" : "zh"),
-            },
-            ...THEMES.map(theme => ({
-              id: `theme:${theme.id}`,
-              label: lang === "zh" ? `切换主题：${theme.nameZh}` : `Theme: ${theme.nameEn}`,
-              meta: themeId === theme.id
-                ? (lang === "zh" ? "当前" : "Active")
-                : theme.group === "dark"
-                  ? (lang === "zh" ? "深色组" : "Dark")
-                  : (lang === "zh" ? "浅色组" : "Light"),
-              icon: <span style={{ width: "12px", height: "12px", borderRadius: "999px", display: "inline-block", background: theme.swatch, border: "1px solid rgba(148,163,184,0.4)" }} />,
-              run: () => setThemeId(theme.id),
-            })),
-          ];
-          const q = commandQuery.trim().toLowerCase();
-          const filteredCommands = q
-            ? allCommands.filter(item =>
-                item.label.toLowerCase().includes(q) ||
-                item.meta.toLowerCase().includes(q)
-              )
-            : allCommands;
-          const clampedIndex = Math.min(commandIndex, Math.max(0, filteredCommands.length - 1));
-
-          return (
-            <motion.div
-              className="modal-backdrop"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.14 }}
-              onMouseDown={e => {
-                if (e.currentTarget === e.target) setCommandPaletteOpen(false);
-              }}
-            >
-              <motion.div
-                className="cmd-palette-dialog"
-                role="dialog"
-                aria-modal="true"
-                initial={{ opacity: 0, scale: 0.97, y: -10 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.97, y: -8 }}
-                transition={{ duration: 0.15 }}
-              >
-                <div className="cmd-palette-input-row">
-                  <Search size={15} style={{ color: "#64748b", flexShrink: 0 }} />
-                  <input
-                    autoFocus
-                    type="text"
-                    value={commandQuery}
-                    onChange={e => {
-                      setCommandQuery(e.target.value);
-                      setCommandIndex(0);
-                    }}
-                    onKeyDown={e => {
-                      if (e.key === "ArrowDown") {
-                        e.preventDefault();
-                        setCommandIndex(prev => (filteredCommands.length ? (prev + 1) % filteredCommands.length : 0));
-                      } else if (e.key === "ArrowUp") {
-                        e.preventDefault();
-                        setCommandIndex(prev => (filteredCommands.length ? (prev - 1 + filteredCommands.length) % filteredCommands.length : 0));
-                      } else if (e.key === "Enter" && filteredCommands[clampedIndex]) {
-                        e.preventDefault();
-                        filteredCommands[clampedIndex].run();
-                        setCommandPaletteOpen(false);
-                      }
-                    }}
-                    placeholder={t("cmdPalettePlaceholder")}
-                  />
-                  <kbd>ESC</kbd>
-                </div>
-                <div className="cmd-palette-list">
-                  {filteredCommands.length === 0 ? (
-                    <div className="cmd-palette-empty">{t("cmdPaletteEmpty")}</div>
-                  ) : (
-                    filteredCommands.map((item, idx) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        className={`cmd-palette-item ${idx === clampedIndex ? "is-selected" : ""}`}
-                        onMouseEnter={() => setCommandIndex(idx)}
-                        onClick={() => {
-                          item.run();
-                          setCommandPaletteOpen(false);
-                        }}
-                      >
-                        <span className="cmd-palette-item-left">
-                          {item.icon}
-                          <strong>{item.label}</strong>
-                        </span>
-                        <small>{item.meta}</small>
-                      </button>
-                    ))
-                  )}
-                </div>
-              </motion.div>
-            </motion.div>
-          );
-        })()}
-      </AnimatePresence>
+      <CommandPalette
+        open={commandPaletteOpen}
+        query={commandQuery}
+        selectedIndex={commandIndex}
+        lang={lang}
+        themeId={themeId}
+        groups={groups}
+        sessions={sessions}
+        snippets={snippets}
+        selectedSessionId={selectedSessionId}
+        effectiveActiveShellId={effectiveActiveShellId}
+        onQueryChange={setCommandQuery}
+        onIndexChange={setCommandIndex}
+        onClose={() => setCommandPaletteOpen(false)}
+        onOpenGroupDossier={openGroupDossier}
+        onSelectSession={(sessionId) => {
+          setSelectedSessionId(sessionId);
+          setActiveTab("terminal");
+        }}
+        onSelectTab={setActiveTab}
+        onNewShell={() => {
+          setActiveTab("terminal");
+          void handleOpenShell();
+        }}
+        onRunSnippet={(snippet) => {
+          setActiveTab("terminal");
+          setPendingSnippetRun(prev => ({ nonce: (prev?.nonce ?? 0) + 1, snippet }));
+        }}
+        onNewGroup={() => openCreateGroupModal(selectedSessionId || undefined)}
+        onNewSession={openCreateModal}
+        onToggleLang={() => setLang(prev => prev === "zh" ? "en" : "zh")}
+        onSelectTheme={setThemeId}
+      />
       </div>
     </MotionConfig>
   );
@@ -3256,7 +2359,6 @@ function SelectedSessionView({ session, group, lang, activeTab, onEdit, onOpenEn
             {group.summary || (lang === "zh" ? "环境分组档案视图" : "Environment group dossier")}
           </span>
         </div>
-        <div className="monitor-bezel-sensor" aria-hidden="true"><span /></div>
       </div>
     );
   }
@@ -3308,11 +2410,6 @@ function SelectedSessionView({ session, group, lang, activeTab, onEdit, onOpenEn
           <InlineInfoItem label={t("hostPort")} value={`${session.username}@${session.host}:${session.port}`} iconType="host" />
           <InlineInfoItem label={t("authStatus")} value={authLabel} iconType="auth" />
         </div>
-      </div>
-
-      {/* Subtle Hardware Bezel Sensor */}
-      <div className="monitor-bezel-sensor" aria-hidden="true">
-        <span />
       </div>
 
       {/* Tactile Bezel Buttons */}

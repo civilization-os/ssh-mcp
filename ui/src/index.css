@@ -689,6 +689,12 @@ table th,
   max-height: 320px;
   overflow-y: auto;
   padding: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.cmd-palette-list:hover,
+.cmd-palette-list:focus-within {
+  scrollbar-color: hsl(var(--border)) transparent;
 }
 
 .cmd-palette-empty {
@@ -2958,7 +2964,14 @@ table th,
   box-shadow: inset 2px 0 0 #2dd4bf;
 }
 
-.rail-scroll { scrollbar-color: #334454 transparent; }
+.rail-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.rail-scroll:hover,
+.rail-scroll:focus-within {
+  scrollbar-color: hsl(var(--border)) transparent;
+}
 .rail-section-heading {
   display: flex;
   padding: 0 5px;
@@ -3031,12 +3044,11 @@ table th,
 .session-card-actions {
   position: absolute;
   right: -2px;
-  top: 50%;
-  transform: translateY(-50%);
+  top: -4px;
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 2px 2px 2px 10px;
+  gap: 1px;
+  padding: 0 0 0 6px;
   border-radius: 6px;
   background: linear-gradient(90deg, transparent 0%, hsl(var(--card)) 22%, hsl(var(--card)) 100%);
   opacity: 0;
@@ -3044,14 +3056,14 @@ table th,
   transition: opacity .15s ease;
 }
 .session-card.is-selected .session-card-actions {
-  background: hsl(var(--accent));
-  box-shadow: -8px 0 10px hsl(var(--accent));
+  background: linear-gradient(90deg, transparent 0%, hsl(var(--accent)) 22%, hsl(var(--accent)) 100%);
+  box-shadow: none;
 }
 .session-card:hover .session-card-actions,
 .session-card:focus-within .session-card-actions { opacity: 1; pointer-events: auto; }
-.session-card-actions button { display: grid; width: 24px; height: 24px; padding: 0; color: #94a3b8; border: 0; border-radius: 6px; place-items: center; background: transparent; cursor: pointer; }
-.session-card-actions button:hover { color: #fff; background: rgba(255,255,255,.12); }
-.session-card-actions button:last-child:hover { color: #fda4af; background: rgba(251,113,133,.12); }
+.session-card-actions button { display: grid; width: 20px; height: 20px; padding: 0; color: hsl(var(--muted-foreground)); border: 0; border-radius: 5px; place-items: center; background: transparent; cursor: pointer; }
+.session-card-actions button:hover { color: hsl(var(--foreground)); background: hsl(var(--foreground) / 0.1); }
+.session-card-actions button:last-child:hover { color: hsl(var(--destructive)); background: hsl(var(--destructive) / 0.14); }
 .session-card-foot { display: flex; margin-top: 10px; color: #94a3b8; align-items: center; gap: 6px; font-size: 10px; }
 .session-card-foot em { padding: 2px 5px; margin-left: auto; color: #cbd5e1; border: 1px solid rgba(148,163,184,.25); border-radius: 5px; font: normal 9px/1 ui-monospace, monospace; letter-spacing: .07em; }
 .session-health { display: inline-flex; width: 12px; height: 12px; align-items: center; justify-content: center; }
@@ -3282,9 +3294,10 @@ table th,
 .terminal-tab-new {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  justify-content: center;
+  width: 28px;
   height: 28px;
-  padding: 0 10px;
+  padding: 0;
   border-radius: 6px;
   color: #2dd4bf;
   background: rgba(45, 212, 191, 0.08);
@@ -3295,6 +3308,10 @@ table th,
   white-space: nowrap;
   flex-shrink: 0;
   transition: all 0.15s ease;
+}
+
+.terminal-tab-new svg {
+  flex-shrink: 0;
 }
 
 .terminal-tab-new:hover {
@@ -5216,15 +5233,15 @@ table th,
    Tactile Industrial Workstation UI: Monitor Bezel & Hardware Console Rail
    ========================================================================== */
 
-/* 1. Monitor Housing & Display Bezel (Right Workspace) */
+/* 1. Single-Layer Workspace Canvas (Right Workspace) */
 .monitor-chassis {
   flex: 1;
   display: flex;
   flex-direction: column;
   height: 100%;
   overflow: hidden;
-  padding: 10px 12px 10px 10px;
-  background: radial-gradient(circle at 50% 0%, hsl(var(--primary) / 0.05), transparent 60%), #05090f;
+  padding: 6px;
+  background: color-mix(in oklab, hsl(var(--background)) 78%, #000 22%);
 }
 
 .monitor-bezel {
@@ -5232,54 +5249,23 @@ table th,
   min-height: 0;
   display: flex;
   flex-direction: column;
-  border-radius: 14px;
+  border-radius: 12px;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  background: linear-gradient(180deg, #1b2430 0%, #121923 18%, #0d131b 100%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.5),
-    0 20px 44px rgba(0, 0, 0, 0.55),
-    0 3px 10px rgba(0, 0, 0, 0.35);
+  border: 1px solid hsl(var(--border) / 0.85);
+  background: hsl(var(--card));
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.22);
 }
 
 .monitor-bezel .session-context-bar {
   position: relative;
-  min-height: 46px;
-  height: 46px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0.0) 100%) !important;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06) !important;
+  min-height: 42px;
+  height: 42px;
+  background: transparent !important;
+  border-bottom: 1px solid hsl(var(--border) / 0.7) !important;
 }
 
 .monitor-bezel-sensor {
-  position: absolute;
-  left: 50%;
-  top: 7px;
-  transform: translateX(-50%);
-  width: 46px;
-  height: 5px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.55);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.8);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-}
-
-.monitor-bezel-sensor span {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 35%, #38bdf8, #0f172a 75%);
-  opacity: 0.7;
-}
-
-@media (max-width: 1180px) {
-  .monitor-bezel-sensor {
-    display: none;
-  }
+  display: none;
 }
 
 .monitor-bezel-readout {
@@ -5289,85 +5275,23 @@ table th,
   flex-shrink: 0;
   height: 26px;
   padding: 0 10px;
-  border-radius: 6px;
+  border-radius: 7px;
   font-size: 11.5px;
-  background: rgba(0, 0, 0, 0.28);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(255, 255, 255, 0.05);
+  background: hsl(var(--muted) / 0.45);
+  border: 1px solid hsl(var(--border) / 0.75);
 }
 
 .monitor-screen-well {
   flex: 1;
   min-height: 0;
-  margin: 0 9px;
-  border-radius: 9px;
+  margin: 0;
+  border-radius: 0;
   overflow: hidden;
   display: flex;
   position: relative;
-  border: 1px solid rgba(0, 0, 0, 0.78);
+  border: 0;
   background: hsl(var(--background));
-  box-shadow:
-    inset 0 2px 10px rgba(0, 0, 0, 0.55),
-    0 1px 0 rgba(255, 255, 255, 0.08);
-}
-
-.monitor-chin {
-  height: 22px;
-  padding: 0 16px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-shrink: 0;
-  user-select: none;
-  border-top: 1px solid rgba(255, 255, 255, 0.05);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.025) 0%, rgba(0, 0, 0, 0.16) 100%);
-}
-
-.monitor-chin-vents {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.monitor-chin-vents i {
-  display: block;
-  width: 14px;
-  height: 3px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.55);
-  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.8), 0 1px 0 rgba(255, 255, 255, 0.06);
-}
-
-.monitor-chin-brand {
-  font: 700 8.5px/1 Bahnschrift, "Segoe UI Variable Display", monospace;
-  letter-spacing: 0.24em;
-  color: rgba(203, 213, 225, 0.45);
-  text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.65);
-}
-
-.monitor-chin-leds {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.monitor-chin-leds em {
-  font: 700 8px/1 ui-monospace, monospace;
-  letter-spacing: 0.12em;
-  color: rgba(148, 163, 184, 0.65);
-}
-
-.monitor-chin-led {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #f59e0b;
-  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.45), 0 0 6px rgba(245, 158, 11, 0.35);
-}
-
-.monitor-chin-led.is-on {
-  background: #22c55e;
-  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.55), 0 0 8px rgba(34, 197, 94, 0.7);
+  box-shadow: none;
 }
 
 /* Tactile Welcome Card inside screen well */
@@ -5500,85 +5424,49 @@ table th,
     0 4px 12px rgba(0, 0, 0, 0.26) !important;
 }
 
-/* 3. Light-Group Hardware Aluminum / Warm Braun Styling */
+/* 3. Light-Group Single-Layer Canvas Styling */
 [data-theme-group="light"] .monitor-chassis {
-  background: linear-gradient(180deg, #e7ecf2 0%, #dfe5ee 100%) !important;
+  background: #eef2f6 !important;
 }
 
 [data-theme="paper"] .monitor-chassis {
-  background: linear-gradient(180deg, #ede7dc 0%, #e5ded1 100%) !important;
+  background: #efeae0 !important;
 }
 
 [data-theme-group="light"] .monitor-bezel {
-  border: 1px solid hsl(var(--border)) !important;
-  background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 22%, #e8edf3 100%) !important;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.96),
-    inset 0 -1px 0 rgba(15, 23, 42, 0.06),
-    0 16px 36px rgba(15, 23, 42, 0.10),
-    0 2px 6px rgba(15, 23, 42, 0.05) !important;
+  border: 1px solid hsl(var(--border) / 0.9) !important;
+  background: hsl(var(--card)) !important;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04) !important;
 }
 
 [data-theme="paper"] .monitor-bezel {
-  background: linear-gradient(180deg, #ffffff 0%, #f6f1e9 22%, #eee6da 100%) !important;
+  background: hsl(var(--card)) !important;
 }
 
 [data-theme-group="light"] .monitor-bezel .session-context-bar {
   background: transparent !important;
-  border-bottom: 1px solid hsl(var(--border) / 0.85) !important;
-}
-
-[data-theme-group="light"] .monitor-bezel-sensor {
-  background: linear-gradient(180deg, #d7dee8 0%, #e7ecf3 100%);
-  border: 1px solid rgba(15, 23, 42, 0.1);
-  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.18), 0 1px 0 rgba(255, 255, 255, 0.9);
-}
-
-[data-theme="paper"] .monitor-bezel-sensor {
-  background: linear-gradient(180deg, #ddd4c6 0%, #ece5da 100%);
+  border-bottom: 1px solid hsl(var(--border) / 0.7) !important;
 }
 
 [data-theme-group="light"] .monitor-bezel-readout {
-  background: hsl(var(--card)) !important;
-  border: 1px solid hsl(var(--border)) !important;
-  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.05), 0 1px 0 rgba(255, 255, 255, 0.9);
+  background: hsl(var(--muted) / 0.55) !important;
+  border: 1px solid hsl(var(--border) / 0.8) !important;
+  box-shadow: none;
 }
 
 [data-theme-group="light"] .monitor-screen-well {
-  border: 1px solid hsl(var(--border)) !important;
-  box-shadow:
-    inset 0 2px 6px rgba(15, 23, 42, 0.07),
-    0 1px 0 rgba(255, 255, 255, 0.95) !important;
-}
-
-[data-theme-group="light"] .monitor-chin {
-  border-top: 1px solid hsl(var(--border) / 0.75);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.35) 0%, rgba(15, 23, 42, 0.03) 100%);
-}
-
-[data-theme-group="light"] .monitor-chin-vents i {
-  background: rgba(15, 23, 42, 0.16);
-  box-shadow: inset 0 1px 1px rgba(15, 23, 42, 0.22), 0 1px 0 rgba(255, 255, 255, 0.85);
-}
-
-[data-theme-group="light"] .monitor-chin-brand {
-  color: hsl(var(--muted-foreground) / 0.72);
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.85);
-}
-
-[data-theme-group="light"] .monitor-chin-leds em {
-  color: hsl(var(--muted-foreground));
+  border: 0 !important;
+  box-shadow: none !important;
 }
 
 [data-theme-group="light"] .command-rail {
-  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%) !important;
-  box-shadow:
-    inset -1px 0 0 hsl(var(--border)),
-    4px 0 18px rgba(15, 23, 42, 0.04) !important;
+  background: #ffffff !important;
+  border-right: 1px solid hsl(var(--border) / 0.85) !important;
+  box-shadow: none !important;
 }
 
 [data-theme="paper"] .command-rail {
-  background: linear-gradient(180deg, #ffffff 0%, #faf7f1 100%) !important;
+  background: #faf7f1 !important;
 }
 
 [data-theme-group="light"] .rail-language,
@@ -5785,14 +5673,86 @@ table th,
 }
 
 [data-theme-group="light"] .terminal-actions-right > button,
-[data-theme-group="light"] .terminal-actions-right > div > button,
-[data-theme-group="light"] .terminal-btn-group > button,
+[data-theme-group="light"] .terminal-actions-right > div > button {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+[data-theme-group="light"] .terminal-actions-right > button:hover,
+[data-theme-group="light"] .terminal-actions-right > div > button:hover {
+  background: hsl(var(--foreground) / 0.06) !important;
+  border-color: transparent !important;
+  color: hsl(var(--foreground)) !important;
+}
+
+[data-theme-group="light"] .terminal-actions-right > button.is-active,
+[data-theme-group="light"] .terminal-actions-right > div > button.is-active {
+  background: hsl(var(--primary) / 0.12) !important;
+  border-color: hsl(var(--primary) / 0.25) !important;
+  color: hsl(var(--primary)) !important;
+}
+
+[data-theme-group="light"] .terminal-actions-right > .terminal-reconnect-btn {
+  background: rgba(245, 158, 11, 0.12) !important;
+  border-color: rgba(245, 158, 11, 0.35) !important;
+}
+
+[data-theme-group="light"] .terminal-actions-right > .terminal-reconnect-btn:hover {
+  background: rgba(245, 158, 11, 0.2) !important;
+  border-color: rgba(245, 158, 11, 0.55) !important;
+}
+
+[data-theme-group="light"] .terminal-btn-group > button {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
 [data-theme-group="light"] .terminal-tab-pill,
 [data-theme-group="light"] .terminal-tab-new,
 [data-theme-group="light"] .terminal-cmd-chip,
 [data-theme-group="light"] .terminal-cmd-send {
   background: linear-gradient(180deg, #ffffff 0%, hsl(var(--background)) 100%) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 1px 2px rgba(15, 23, 42, 0.05) !important;
+}
+
+[data-theme-group="light"] .terminal-tab-new {
+  color: hsl(var(--foreground) / 0.78) !important;
+  border-color: hsl(var(--border)) !important;
+}
+
+[data-theme-group="light"] .terminal-tab-new:hover {
+  color: hsl(var(--primary)) !important;
+  border-color: hsl(var(--primary) / 0.45) !important;
+  background: hsl(var(--primary) / 0.08) !important;
+}
+
+.terminal-toolbar-divider {
+  width: 1px;
+  height: 16px;
+  flex-shrink: 0;
+  margin: 0 2px;
+  background: hsl(var(--border) / 0.85);
+}
+
+.terminal-actions-right > .terminal-action-btn,
+.terminal-actions-right > div > .terminal-action-btn {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.terminal-actions-right > .terminal-action-btn:hover,
+.terminal-actions-right > div > .terminal-action-btn:hover {
+  background: hsl(var(--foreground) / 0.08);
+  border-color: transparent;
+}
+
+.terminal-actions-right > .terminal-action-btn.is-active,
+.terminal-actions-right > div > .terminal-action-btn.is-active {
+  background: hsl(var(--primary) / 0.14);
+  border-color: hsl(var(--primary) / 0.28);
+  color: hsl(var(--primary));
 }
 
 /* Also soften dark-mode SFTP path bar wrapper so button inside doesn't look double-boxed */
@@ -8822,12 +8782,26 @@ table th,
    - Native scrollbar theming, ::selection, tabular numerals & forced colors
    ========================================================================== */
 
+:where(*) {
+  scrollbar-width: thin;
+}
+
 :root {
+  scrollbar-width: thin;
   scrollbar-color: hsl(var(--border)) transparent;
 }
 
 [data-theme-group="light"] {
-  scrollbar-color: color-mix(in oklab, hsl(var(--muted-foreground)) 48%, transparent) transparent;
+  scrollbar-color: color-mix(in oklab, hsl(var(--muted-foreground)) 36%, transparent) transparent;
+}
+
+[data-theme-group="light"] .rail-scroll {
+  scrollbar-color: transparent transparent;
+}
+
+[data-theme-group="light"] .rail-scroll:hover,
+[data-theme-group="light"] .rail-scroll:focus-within {
+  scrollbar-color: color-mix(in oklab, hsl(var(--muted-foreground)) 32%, transparent) transparent;
 }
 
 ::selection {

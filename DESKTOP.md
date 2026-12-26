@@ -29,6 +29,13 @@ The bridge exposes no SSH tools while the switch is off. Closing the Desktop win
 
 Interactive PTY output is rendered twice from the same byte stream: the App receives the original stream for xterm.js, while MCP reads receive terminal-interpreted text with control characters applied. Terminal resize events keep both views on the same rows and columns.
 
+## Workspace highlights (v2.8.x)
+
+- **Shared quick snippets**: `global` / `group` / `session` scopes with `{{var:default}}` templates, pinning, search/filter, import/export, and `Ctrl+K` palette execution — shared live with MCP (`ssh_snippets` / `ssh_snippet_*`).
+- **Environment & Node dossiers**: Dedicated **Environment** and **Node** tabs, custom `#RRGGBB` group colors, and inline-confirmed group deletion directly in the sidebar.
+- **Multi-agent presence & aurora glow**: Detects connected MCP client names (`server.getClientVersion().name`), displays active agents per session with clickable info popovers, and renders a soft fading aurora border around the PTY during active AI operations.
+- **Session info popover**: Quick card on session rows to copy Host/ID, inspect auth/PTY/role/agent status, and jump to the dossier or editor.
+
 ## Development
 
 ```powershell
@@ -50,4 +57,4 @@ Artifacts are written to `release/`. The assisted installer supports choosing an
 
 Open **Application settings** in the sidebar to choose the system proxy, a direct connection, or a manual HTTP(S)/SOCKS proxy. Manual proxies support username/password authentication. Passwords are encrypted with the operating system's secure storage and are never returned to the renderer. The proxy applies to Desktop web traffic and GitHub update checks/downloads; local MCP traffic and SSH target connections bypass it.
 
-Online updates use the public `civilization-os/ssh-mcp` GitHub Releases feed. A tag such as `v2.5.5` triggers the Windows release workflow when the tag matches `package.json`. The workflow publishes the NSIS installer and `latest.yml` metadata required by the in-app updater.
+Online updates use the public `civilization-os/ssh-mcp` GitHub Releases feed. A tag such as `v2.9.0` triggers the Windows release workflow when the tag matches `package.json`. The workflow publishes the NSIS installer and `latest.yml` metadata required by the in-app updater.

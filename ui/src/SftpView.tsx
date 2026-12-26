@@ -1073,7 +1073,7 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
 
         {/* Search / Filter box */}
         <div style={{ position: "relative", width: "180px" }}>
-          <Search size={13} style={{ position: "absolute", left: "9px", top: "50%", transform: "translateY(-50%)", color: "#94a3b8" }} />
+          <Search size={13} style={{ position: "absolute", left: "9px", top: "50%", transform: "translateY(-50%)", color: "hsl(var(--muted-foreground))" }} />
           <input
             type="text"
             value={searchQuery}
@@ -1085,7 +1085,8 @@ export function SftpView({ sessionId, lang, onOpenFile }: SftpViewProps & { onOp
           {searchQuery && (
             <button
               onClick={() => setSearchQuery("")}
-              style={{ position: "absolute", right: "6px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", cursor: "pointer", color: "#94a3b8", padding: "2px" }}
+              style={{ position: "absolute", right: "6px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", cursor: "pointer", color: "hsl(var(--muted-foreground))", padding: "2px" }}
+              aria-label={lang === "zh" ? "清除筛选" : "Clear filter"}
             >
               <X size={12} />
             </button>
@@ -1741,7 +1742,7 @@ function renderFileIcon(file: SftpFile) {
   if (["md", "txt", "log", "conf", "cfg", "env", "ini"].includes(ext)) {
     return <FileText size={15} style={{ color: "#64748b" }} />;
   }
-  return <File size={15} style={{ color: "#94a3b8" }} />;
+  return <File size={15} style={{ color: "hsl(var(--muted-foreground))" }} />;
 }
 
 // Helper: format bytes

@@ -109,6 +109,42 @@ describe("audit log store", () => {
     expect(diskContent).not.toContain("my_db_pass");
   });
 
+  it("persists clientName, filters by clientName, and returns distinct clients", async () => {
+    const { recordAuditEntry, queryAuditEntries } = await import("./audit.js");
+
+    recordAuditEntry({
+      tool: "ssh_shell_write",
+      args: { shellId: "sh-1", input: "echo a" },
+      sessionId: "sess-1",
+      shellId: "sh-1",
+      clientName: "codex-cli",
+      status: "ok",
+      durationMs: 10,
+    });
+    recordAuditEntry({
+      tool: "ssh_file_write",
+      args: { path: "/tmp/x", content: "hi" },
+      sessionId: "sess-1",
+      clientName: "claude-code",
+      status: "ok",
+      durationMs: 15,
+    });
+
+    const allPage = queryAuditEntries({ limit: 10 });
+    expect(allPage.total).toBe(2);
+    expect(allPage.clients).toEqual(["claude-code", "codex-cli"]);
+
+    const filtered = queryAuditEntries({ clientName: "codex-cli", limit: 10 });
+    expect(filtered.total).toBe(1);
+    expect(filtered.items[0].tool).toBe("ssh_shell_write");
+    expect(filtered.items[0].clientName).toBe("codex-cli");
+    expect(filtered.clients).toEqual(["claude-code", "codex-cli"]);
+
+    const searched = queryAuditEntries({ search: "claude-code", limit: 10 });
+    expect(searched.total).toBe(1);
+    expect(searched.items[0].clientName).toBe("claude-code");
+  });
+
   it("hides read-only polling by default and supports filtering and clearing", async () => {
     const { recordAuditEntry, listAuditEntries, clearAuditEntries } = await import("./audit.js");
 

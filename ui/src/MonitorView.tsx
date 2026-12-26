@@ -254,8 +254,9 @@ export function MonitorView({ sessionId, lang }: MonitorViewProps) {
             <button
               onClick={() => void loadMonitorData()}
               className="shadcn-btn shadcn-btn-ghost"
-              style={{ width: "26px", height: "26px", padding: 0, color: "#94a3b8" }}
+              style={{ width: "26px", height: "26px", padding: 0, color: "hsl(var(--muted-foreground))" }}
               title={t("sftpRefresh")}
+              aria-label={t("sftpRefresh")}
             >
               <RefreshCw size={12} className={loading ? "is-spinning" : ""} />
             </button>
@@ -281,7 +282,7 @@ export function MonitorView({ sessionId, lang }: MonitorViewProps) {
               <p>{t("monitorProcessesHint")} ({filteredProcesses.length})</p>
             </div>
             <div style={{ position: "relative", width: "210px" }}>
-              <Search size={12} style={{ position: "absolute", left: "8px", top: "50%", transform: "translateY(-50%)", color: "#94a3b8" }} />
+              <Search size={12} style={{ position: "absolute", left: "8px", top: "50%", transform: "translateY(-50%)", color: "hsl(var(--muted-foreground))" }} />
               <input
                 type="text"
                 value={procFilter}
@@ -293,7 +294,8 @@ export function MonitorView({ sessionId, lang }: MonitorViewProps) {
               {procFilter && (
                 <button
                   onClick={() => setProcFilter("")}
-                  style={{ position: "absolute", right: "6px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", cursor: "pointer", color: "#94a3b8" }}
+                  style={{ position: "absolute", right: "6px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", cursor: "pointer", color: "hsl(var(--muted-foreground))" }}
+                  aria-label={lang === "zh" ? "清除筛选" : "Clear filter"}
                 >
                   <X size={11} />
                 </button>

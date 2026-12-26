@@ -73,13 +73,13 @@ There is no separate hidden execution channel. Commands entered by an agent appe
 
 ### Desktop operations workspace
 
-- Environment groups & node dossiers (group servers by environment tier such as `prod` / `staging` / `dev`, share architecture notes, operational guidelines, metadata, and sibling topology with equal human-AI collaboration)
-- SSH profiles and reconnectable sessions
-- Interactive terminal with live PTY streaming
-- SFTP file browser and editor
-- System information, processes, and disk usage
-- MCP client configuration generator for JSON and Codex TOML
-- English and Simplified Chinese interface
+- **Split Environment & Node Dossiers**: Organize servers by tier (`prod` / `staging` / `dev` / `test` / `local` / `custom`) with persisted custom `#RRGGBB` colors, dedicated **Environment** (`Basics & Rules` / `Notes & Vars` / `Snippets & History`) and **Node** (list + detail) top-level tabs, and inline-confirmed group deletion from the sidebar.
+- **Human-AI Shared Quick Snippets**: Three scopes (`global` / `group` / `session`) with `{{var:default}}` templates, pinning, search/filter, import/export, and `Ctrl+K` command palette integration — synced live with MCP tools.
+- **Multi-Agent Presence & Soft Aurora Glow**: Automatically detects connected MCP client names (e.g. Codex / Claude / Cursor), shows concurrent active agents per session (`+N` badge + clickable info popover with Terminal/Audit jumps), and renders a soft, fading dynamic aurora border around the PTY while an agent operates it.
+- **Session Info Popover**: Quick `Info` button on session cards to copy Host/Session ID, inspect auth mode/active PTYs/role/active agents, and jump straight to the dossier or connection editor.
+- SSH profiles and reconnectable sessions, live PTY interactive terminal, SFTP file browser & editor, and system monitoring/process diagnostics
+- Five eye-comfort themes with WCAG AA light-theme primary controls and M3 accessibility polish
+- MCP client configuration generator for JSON and Codex TOML, English and Simplified Chinese interface
 
 ### App-level networking and updates
 
@@ -133,22 +133,25 @@ Keep SSH-MCP Desktop open and turn on **MCP access**. Restart the AI client afte
 
 ## MCP capabilities
 
-The current Bridge exposes 31 tools while MCP access is enabled.
+The current Bridge exposes **35 tools** while MCP access is enabled.
 
 | Group | Tools | Purpose |
 |---|---|---|
 | Sessions | `ssh_connect`, `ssh_disconnect`, `ssh_sessions`, `ssh_web_start` | Create, reconnect, inspect, disconnect, or open the local workspace |
-| Environments & Context | `ssh_groups`, `ssh_group_get`, `ssh_group_create`, `ssh_group_update`, `ssh_group_delete`, `ssh_session_context_get`, `ssh_session_context_update` | Organize servers into environment groups and collaboratively manage shared topology, operational guidelines, notes, and node roles |
+| Environments & Context | `ssh_groups`, `ssh_group_get`, `ssh_group_create`, `ssh_group_update`, `ssh_group_delete`, `ssh_session_context_get`, `ssh_session_context_update` | Organize servers into environment groups (with custom `#RRGGBB` `color`) and collaboratively manage shared topology, operational rules, notes, variables, and node roles |
+| Shared Snippets | `ssh_snippets`, `ssh_snippet_create`, `ssh_snippet_update`, `ssh_snippet_delete` | Share `global` / `group` / `session` quick commands and `{{var:default}}` templates between human operators and AI |
 | Shared shell | `ssh_shell`, `ssh_shell_write`, `ssh_shell_read`, `ssh_shell_resize`, `ssh_shell_close`, `ssh_shell_list` | Operate long-lived interactive PTY sessions |
 | Files | `ssh_file_read`, `ssh_file_write`, `ssh_file_upload`, `ssh_file_download`, `ssh_file_list`, `ssh_file_delete`, `ssh_file_rename`, `ssh_file_mkdir`, `ssh_file_chmod`, `ssh_file_stat` | Manage remote files and stream binary files in either direction through SFTP |
 | Monitoring & Diagnostics | `ssh_sysinfo`, `ssh_processes`, `ssh_disk_usage`, `ssh_proc_info` | Inspect remote OS, storage, and in-depth process diagnostics (cmdline, exe, cwd, systemd unit to prevent accidental termination) |
 
-MCP resources provide active session state, environment groups, effective node context, active shell state, and rendered shell output:
+MCP resources (**8 total**) provide active session state, environment groups, effective node context, shared snippets, active shell state, and rendered shell output:
 
 - `mcp://ssh/sessions`
 - `mcp://ssh/groups`
 - `mcp://ssh/group/{groupId}`
 - `mcp://ssh/session/{sessionId}/context`
+- `mcp://ssh/snippets`
+- `mcp://ssh/session/{sessionId}/snippets`
 - `mcp://ssh/shells`
 - `mcp://ssh/shell/{shellId}/output`
 
@@ -209,21 +212,27 @@ desktop/
 src/
 ├── index.ts             # MCP stdio Bridge
 ├── daemon.ts            # Desktop-managed core entry point
-├── server.ts            # Local REST/WebSocket control plane
+├── server.ts            # Local REST/WebSocket control plane & agent presence
 ├── desktopRuntime.ts    # Runtime discovery and authorization
 ├── session.ts           # SSH profiles, connection pool, and reconnect logic
+├── groups.ts            # Environment groups & custom color persistence
+├── snippets.ts          # Human-AI shared quick snippets & template parsing
+├── contextHistory.ts    # Context change history & rollback
+├── audit.ts             # Operation audit logs
 ├── terminalView.ts      # Terminal-semantic output model
 └── handlers/
     ├── shell.ts         # Interactive PTY operations
     ├── sftp.ts          # Remote file operations
     ├── system.ts        # System monitoring
     └── mcp.ts           # MCP tool/resource routing
+skills/
+└── ssh-mcp.md           # AI collaborative operations guide (Skill)
 ui/src/                  # React Desktop renderer
 ```
 
 ## Releases
 
-A tag such as `v2.7.1` must match the version in `package.json`. The Desktop Release workflow validates the version, runs type checks and tests, builds the Windows NSIS installer, and publishes the installer, block map, and `latest.yml` required by the in-app updater.
+A tag such as `v2.9.0` must match the version in `package.json`. The Desktop Release workflow validates the version, runs type checks and tests, builds the Windows NSIS installer, and publishes the installer, block map, and `latest.yml` required by the in-app updater.
 
 ## Contributing and security
 

@@ -38,6 +38,7 @@ export interface AuditEntry {
   status: "ok" | "error";
   durationMs: number;
   errorMessage?: string;
+  clientName?: string;
 }
 
 export interface AuditViewProps {
@@ -48,6 +49,7 @@ export interface AuditViewProps {
   sessions: SshSession[];
   groups: EnvironmentGroup[];
   refreshKey: number;
+  initialClientFilter?: string;
   onDataMutated?: () => void;
 }
 
@@ -85,6 +87,7 @@ export function AuditView({
   sessions,
   groups,
   refreshKey,
+  initialClientFilter,
   onDataMutated,
 }: AuditViewProps) {
   const zh = lang === "zh";
@@ -100,6 +103,8 @@ export function AuditView({
   const [includeReadOnly, setIncludeReadOnly] = useState(false);
   const [onlyErrors, setOnlyErrors] = useState(false);
   const [search, setSearch] = useState("");
+  const [clientFilter, setClientFilter] = useState<string>(() => initialClientFilter ?? "");
+  const [availableClients, setAvailableClients] = useState<string[]>([]);
   const [pageSize, setPageSize] = useState(20);
   const [entries, setEntries] = useState<AuditEntry[]>([]);
   const [total, setTotal] = useState(0);
@@ -111,9 +116,15 @@ export function AuditView({
   const [savedNoteId, setSavedNoteId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
+  const [lastInitialClientProp, setLastInitialClientProp] = useState(initialClientFilter ?? "");
+  if ((initialClientFilter ?? "") !== lastInitialClientProp) {
+    setLastInitialClientProp(initialClientFilter ?? "");
+    setClientFilter(initialClientFilter ?? "");
+  }
+
   const activeSessionId = session?.id;
   const activeGroupId = group?.id;
-  const filterKey = `${effectiveScope}|${activeSessionId ?? ""}|${activeGroupId ?? ""}|${category}|${includeReadOnly ? 1 : 0}|${onlyErrors ? 1 : 0}|${search.trim()}|${pageSize}`;
+  const filterKey = `${effectiveScope}|${activeSessionId ?? ""}|${activeGroupId ?? ""}|${category}|${includeReadOnly ? 1 : 0}|${onlyErrors ? 1 : 0}|${clientFilter}|${search.trim()}|${pageSize}`;
   const [pageState, setPageState] = useState<{ page: number; filterKey: string }>({ page: 1, filterKey });
   const rawPage = pageState.filterKey === filterKey ? pageState.page : 1;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
@@ -152,12 +163,13 @@ export function AuditView({
     if (category !== "all") params.set("category", category);
     if (includeReadOnly) params.set("includeReadOnly", "true");
     if (onlyErrors) params.set("status", "error");
+    if (clientFilter) params.set("clientName", clientFilter);
     if (search.trim()) params.set("search", search.trim());
     params.set("paginated", "true");
     params.set("limit", String(pageSize));
     params.set("offset", String((rawPage - 1) * pageSize));
     return `${apiBase}/api/audit?${params.toString()}`;
-  }, [activeGroupId, activeSessionId, apiBase, category, effectiveScope, includeReadOnly, onlyErrors, pageSize, rawPage, search]);
+  }, [activeGroupId, activeSessionId, apiBase, category, clientFilter, effectiveScope, includeReadOnly, onlyErrors, pageSize, rawPage, search]);
 
   const applyAuditResponse = useCallback((data: unknown) => {
     if (Array.isArray(data)) {
@@ -165,11 +177,14 @@ export function AuditView({
       setTotal(data.length);
       return;
     }
-    const obj = data && typeof data === "object" ? (data as { items?: AuditEntry[]; total?: number }) : null;
+    const obj = data && typeof data === "object" ? (data as { items?: AuditEntry[]; total?: number; clients?: string[] }) : null;
     const nextItems = Array.isArray(obj?.items) ? obj.items : [];
     const nextTotal = typeof obj?.total === "number" ? obj.total : nextItems.length;
     setEntries(nextItems);
     setTotal(nextTotal);
+    if (Array.isArray(obj?.clients)) {
+      setAvailableClients(obj.clients);
+    }
   }, []);
 
   const fetchEntries = useCallback(async () => {
@@ -369,6 +384,25 @@ export function AuditView({
             <span>{zh ? "仅看错误" : "Errors"}</span>
           </button>
 
+          {(availableClients.length > 0 || clientFilter) && (
+            <select
+              value={clientFilter}
+              onChange={e => setClientFilter(e.target.value)}
+              className="audit-page-size-select"
+              style={{ maxWidth: "150px" }}
+              aria-label={zh ? "按 Agent 筛选" : "Filter by agent"}
+              title={zh ? "按调用方 Agent 筛选" : "Filter by caller agent"}
+            >
+              <option value="">{zh ? "全部 Agent" : "All agents"}</option>
+              {(clientFilter && !availableClients.includes(clientFilter)
+                ? [clientFilter, ...availableClients]
+                : availableClients
+              ).map(name => (
+                <option key={name} value={name}>{name}</option>
+              ))}
+            </select>
+          )}
+
           <div className="audit-search-wrap">
             <Search size={12} />
             <input
@@ -416,6 +450,11 @@ export function AuditView({
                     <span>{categoryLabels[entry.category]}</span>
                   </span>
                   <code className="audit-tool-name">{entry.tool}</code>
+                  {entry.clientName && (
+                    <span className="audit-cat-badge" title={zh ? `调用方 Agent：${entry.clientName}` : `Caller agent: ${entry.clientName}`}>
+                      {entry.clientName}
+                    </span>
+                  )}
                   <span className="audit-summary" title={entry.summary}>{entry.summary}</span>
                   <div className="audit-item-meta">
                     {grpName && <span className="audit-tag is-group" title={entry.groupId}>{grpName}</span>}

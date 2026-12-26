@@ -86,8 +86,10 @@ interface AgentActivitySnapshot {
 
 const agentActivityBySession = new Map<string, Map<string, AgentActivitySnapshot>>();
 const agentActivityByShell = new Map<string, Map<string, AgentActivitySnapshot>>();
+const lastShellWriterById = new Map<string, { clientName: string; at: number }>();
 const AGENT_SESSION_TTL_MS = 60_000;
 const AGENT_SHELL_TTL_MS = 10_000;
+const SHELL_COLLISION_WINDOW_MS = 8_000;
 
 function normalizeAgentClientName(raw: unknown): string {
   if (typeof raw !== "string") return "AI Agent";
@@ -249,7 +251,7 @@ function sanitizeUploadFilename(rawFilename: string | undefined): string {
   return base;
 }
 
-let SERVER_VERSION = "2.8.8";
+let SERVER_VERSION = "2.9.0";
 try {
   const pkgPath = path.join(__dirname, "..", "package.json");
   const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8"));
@@ -563,18 +565,43 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
           });
         }
         const isError = Boolean((result as any)?.isError);
+        let responsePayload: any = result;
+        if (toolName === "ssh_shell_write" && shellId) {
+          const prevWriter = lastShellWriterById.get(shellId);
+          const elapsedMs = prevWriter ? finishedAt - prevWriter.at : Infinity;
+          lastShellWriterById.set(shellId, { clientName, at: finishedAt });
+          if (prevWriter && prevWriter.clientName !== clientName && elapsedMs >= 0 && elapsedMs <= SHELL_COLLISION_WINDOW_MS && !isError) {
+            const secs = Math.max(1, Math.round(elapsedMs / 1000));
+            const warningText = `\n[Warning] Another agent (${prevWriter.clientName}) wrote to shell ${shellId} ${secs}s ago. Consider opening a separate PTY (createNew: true) to avoid interleaving.`;
+            if (Array.isArray(responsePayload?.content) && responsePayload.content[0]?.type === "text") {
+              responsePayload = {
+                ...responsePayload,
+                content: [
+                  { ...responsePayload.content[0], text: `${responsePayload.content[0].text}${warningText}` },
+                  ...responsePayload.content.slice(1),
+                ],
+              };
+            } else {
+              responsePayload = {
+                ...responsePayload,
+                content: [...(Array.isArray(responsePayload?.content) ? responsePayload.content : []), { type: "text", text: warningText.trim() }],
+              };
+            }
+          }
+        }
         recordAuditEntry({
           tool: toolName,
           args: toolArgs,
           sessionId,
           shellId,
           groupId,
+          clientName,
           status: isError ? "error" : "ok",
           durationMs: finishedAt - startedAt,
           errorMessage: isError ? firstText : undefined,
         });
         res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify(result));
+        res.end(JSON.stringify(responsePayload));
       } catch (err: any) {
         if (preResolvedSessionId || preResolvedShellId) {
           recordAgentActivity({
@@ -593,6 +620,7 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
             sessionId: preResolvedSessionId,
             shellId: preResolvedShellId,
             groupId: preResolvedGroupId,
+            clientName,
             status: "error",
             durationMs: Date.now() - startedAt,
             errorMessage: err?.message || String(err),
@@ -619,6 +647,7 @@ export async function startHttpServer(initialPort: number = 12222): Promise<Http
         shellId: url.searchParams.get("shellId") || undefined,
         category: validCategories.has(categoryParam) ? (categoryParam as AuditCategory) : undefined,
         status: statusParam === "ok" || statusParam === "error" ? statusParam : undefined,
+        clientName: url.searchParams.get("clientName") || undefined,
         includeReadOnly: url.searchParams.get("includeReadOnly") === "true",
         search: url.searchParams.get("search") || undefined,
         offset: Number.isFinite(offsetParam) && offsetParam > 0 ? offsetParam : 0,

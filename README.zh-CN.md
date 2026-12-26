@@ -73,13 +73,13 @@ APP 使用 xterm.js 渲染原始 SSH 字节流；MCP 读取则将同一份字节
 
 ### Desktop 运维工作台
 
-- 环境分组与节点档案（按 `prod` / `staging` / `dev` 等环境组织服务器机架，人机对等共享架构拓扑、操作注意事项、共享变量与同组节点关系）
-- SSH 连接档案与可恢复会话
-- 实时 PTY 交互终端
-- SFTP 文件浏览与编辑
-- 系统信息、进程与磁盘使用情况
-- 自动生成 MCP JSON 和 Codex TOML 配置
-- 英文与简体中文界面
+- **环境档案与节点拆分视图**：按 `prod` / `staging` / `dev` / `test` / `local` / `custom` 组织服务器机架，支持自定义环境配色（`#RRGGBB`，人机对等持久化）；顶层拆分为 **环境**（`基础与守则` / `笔记与变量` / `命令与历史`）与 **节点**（左侧列表 + 右侧详情）两个专注视图，并支持在侧边栏直接内联确认删除环境组。
+- **人机共享快捷命令**：支持 `global` / `group` / `session` 三层作用域、`{{变量:默认值}}` 模板、置顶、搜索过滤、导入导出以及 `Ctrl+K` 命令面板联动；AI 可通过 MCP 工具实时读取与维护同一份命令库。
+- **多 Agent 实时在席与柔和极光提醒**：自动识别当前接入的 MCP 客户端（如 Codex / Claude / Cursor）并在会话卡片展示多 Agent 在席状态（支持 `+N` 徽章与信息浮层查看终端/审计）；当 Agent 正在操作 PTY 时，终端边缘会呈现出柔和淡入淡出的动态波浪极光提示。
+- **会话信息浮层**：点击会话卡片右上角 `Info` 按钮可快速复制 Host/Session ID、查看认证方式/活跃 PTY/角色/在席 Agent，并一键直达环境档案或编辑连接。
+- SSH 连接档案与可恢复会话、实时 PTY 交互终端、SFTP 文件浏览与编辑、系统监控与进程诊断
+- 五套护眼主题（深/浅对比度优化，浅色主按钮满足 WCAG AA）与 M3 交互无障碍增强
+- 自动生成 MCP JSON 和 Codex TOML 配置，英文与简体中文界面
 
 ### APP 级网络与更新
 
@@ -133,22 +133,25 @@ command = "C:\\Users\\YOUR_NAME\\AppData\\Local\\Programs\\SSH-MCP Desktop\\ssh-
 
 ## MCP 能力
 
-MCP 访问开启时，当前 Bridge 共发布 31 个工具。
+MCP 访问开启时，当前 Bridge 共发布 **35 个工具**。
 
 | 分组 | 工具 | 用途 |
 |---|---|---|
 | 会话 | `ssh_connect`、`ssh_disconnect`、`ssh_sessions`、`ssh_web_start` | 创建、恢复、查看或断开连接，也可打开本地工作台 |
-| 环境与档案 | `ssh_groups`、`ssh_group_get`、`ssh_group_create`、`ssh_group_update`、`ssh_group_delete`、`ssh_session_context_get`、`ssh_session_context_update` | 按环境分组管理服务器，人机对等读写共享架构、操作注意事项、笔记、变量与节点角色 |
+| 环境与档案 | `ssh_groups`、`ssh_group_get`、`ssh_group_create`、`ssh_group_update`、`ssh_group_delete`、`ssh_session_context_get`、`ssh_session_context_update` | 按环境分组管理服务器（含自定义颜色 `color`），人机对等读写共享架构、操作守则、笔记、变量与节点角色 |
+| 共享快捷命令 | `ssh_snippets`、`ssh_snippet_create`、`ssh_snippet_update`、`ssh_snippet_delete` | 人机实时共享 `global` / `group` / `session` 三层快捷命令与 `{{var:default}}` 模板 |
 | 共享 Shell | `ssh_shell`、`ssh_shell_write`、`ssh_shell_read`、`ssh_shell_resize`、`ssh_shell_close`、`ssh_shell_list` | 操作长时间运行的交互式 PTY |
 | 文件 | `ssh_file_read`、`ssh_file_write`、`ssh_file_upload`、`ssh_file_download`、`ssh_file_list`、`ssh_file_delete`、`ssh_file_rename`、`ssh_file_mkdir`、`ssh_file_chmod`、`ssh_file_stat` | 通过 SFTP 管理远程文件并双向流式传输二进制文件 |
 | 监控与诊断 | `ssh_sysinfo`、`ssh_processes`、`ssh_disk_usage`、`ssh_proc_info` | 查看远程系统、存储状态及进程深度诊断（含 cmdline、exe、cwd 与 systemd unit，防误杀） |
 
-MCP 资源提供当前会话、环境分组、节点有效上下文、Shell 状态和渲染后的终端输出：
+MCP 资源（共 **8 个**）提供当前会话、环境分组、节点有效上下文、共享快捷命令、Shell 状态和渲染后的终端输出：
 
 - `mcp://ssh/sessions`
 - `mcp://ssh/groups`
 - `mcp://ssh/group/{groupId}`
 - `mcp://ssh/session/{sessionId}/context`
+- `mcp://ssh/snippets`
+- `mcp://ssh/session/{sessionId}/snippets`
 - `mcp://ssh/shells`
 - `mcp://ssh/shell/{shellId}/output`
 
@@ -209,21 +212,27 @@ desktop/
 src/
 ├── index.ts             # MCP stdio Bridge
 ├── daemon.ts            # Desktop 托管核心入口
-├── server.ts            # 本地 REST/WebSocket 控制面
+├── server.ts            # 本地 REST/WebSocket 控制面与 Agent 在席跟踪
 ├── desktopRuntime.ts    # 运行时发现与授权
 ├── session.ts           # SSH 档案、连接池与恢复逻辑
+├── groups.ts            # 环境分组与自定义配色持久化
+├── snippets.ts          # 人机共享快捷命令持久化与模板解析
+├── contextHistory.ts    # 环境与节点档案变更历史及回滚
+├── audit.ts             # 操作审计日志
 ├── terminalView.ts      # 终端语义输出模型
 └── handlers/
     ├── shell.ts         # 交互式 PTY 操作
     ├── sftp.ts          # 远程文件操作
     ├── system.ts        # 系统监控
     └── mcp.ts           # MCP 工具与资源路由
+skills/
+└── ssh-mcp.md           # AI 协作运维指南（Skill）
 ui/src/                  # React Desktop 渲染器
 ```
 
 ## 发布
 
-`v2.7.1` 这样的标签必须与 `package.json` 中的版本一致。Desktop Release 工作流会校验版本、执行类型检查和测试、构建 Windows NSIS 安装包，并发布 APP 在线更新所需的安装包、block map 和 `latest.yml`。
+`v2.9.0` 这样的标签必须与 `package.json` 中的版本一致。Desktop Release 工作流会校验版本、执行类型检查和测试、构建 Windows NSIS 安装包，并发布 APP 在线更新所需的安装包、block map 和 `latest.yml`。
 
 ## 贡献与安全
 

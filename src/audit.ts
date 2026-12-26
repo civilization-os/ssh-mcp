@@ -29,6 +29,7 @@ export interface AuditEntry {
   status: "ok" | "error";
   durationMs: number;
   errorMessage?: string;
+  clientName?: string;
 }
 
 export interface AuditQuery {
@@ -37,6 +38,7 @@ export interface AuditQuery {
   shellId?: string;
   category?: AuditCategory;
   status?: "ok" | "error";
+  clientName?: string;
   includeReadOnly?: boolean;
   search?: string;
   offset?: number;
@@ -48,6 +50,7 @@ export interface AuditPageResult {
   total: number;
   offset: number;
   limit: number;
+  clients: string[];
 }
 
 const READ_ONLY_TOOLS = new Set<string>([
@@ -319,11 +322,13 @@ export interface RecordAuditInput {
   status: "ok" | "error";
   durationMs: number;
   errorMessage?: string;
+  clientName?: string;
 }
 
 export function recordAuditEntry(input: RecordAuditInput): AuditEntry {
   ensureLoaded();
   const { category, readOnly } = classifyAuditTool(input.tool);
+  const cleanedClientName = input.clientName?.trim().slice(0, 48);
   const entry: AuditEntry = {
     id: `aud_${Date.now().toString(36)}_${crypto.randomBytes(3).toString("hex")}`,
     timestamp: Date.now(),
@@ -333,6 +338,7 @@ export function recordAuditEntry(input: RecordAuditInput): AuditEntry {
     ...(input.sessionId ? { sessionId: input.sessionId } : {}),
     ...(input.shellId ? { shellId: input.shellId } : {}),
     ...(input.groupId ? { groupId: input.groupId } : {}),
+    ...(cleanedClientName ? { clientName: cleanedClientName } : {}),
     summary: truncateText(redactSensitiveText(buildAuditSummary(input.tool, input.args, input)), MAX_SUMMARY_LEN),
     argsPreview: sanitizeAuditArgs(input.args, input.tool),
     status: input.status,
@@ -356,19 +362,23 @@ export function queryAuditEntries(query: AuditQuery = {}): AuditPageResult {
   const offset = Math.max(0, rawOffset);
   const includeReadOnly = Boolean(query.includeReadOnly);
   const searchLower = query.search?.trim().toLowerCase() || "";
+  const clientFilter = query.clientName?.trim() || "";
+  const clientSet = new Set<string>();
   const items: AuditEntry[] = [];
   let total = 0;
 
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i];
+    if (e.clientName) clientSet.add(e.clientName);
     if (!includeReadOnly && e.readOnly) continue;
     if (query.sessionId && e.sessionId !== query.sessionId) continue;
     if (query.groupId && e.groupId !== query.groupId) continue;
     if (query.shellId && e.shellId !== query.shellId) continue;
     if (query.category && e.category !== query.category) continue;
     if (query.status && e.status !== query.status) continue;
+    if (clientFilter && e.clientName !== clientFilter) continue;
     if (searchLower) {
-      const hay = `${e.tool} ${e.summary} ${e.argsPreview || ""} ${e.errorMessage || ""} ${e.sessionId || ""} ${e.shellId || ""}`.toLowerCase();
+      const hay = `${e.tool} ${e.summary} ${e.argsPreview || ""} ${e.errorMessage || ""} ${e.sessionId || ""} ${e.shellId || ""} ${e.clientName || ""}`.toLowerCase();
       if (!hay.includes(searchLower)) continue;
     }
     if (total >= offset && items.length < limit) {
@@ -377,7 +387,13 @@ export function queryAuditEntries(query: AuditQuery = {}): AuditPageResult {
     total++;
   }
 
-  return { items, total, offset, limit };
+  return {
+    items,
+    total,
+    offset,
+    limit,
+    clients: Array.from(clientSet).sort((a, b) => a.localeCompare(b)),
+  };
 }
 
 export function listAuditEntries(query: AuditQuery = {}): AuditEntry[] {

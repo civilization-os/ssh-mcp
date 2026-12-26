@@ -1537,7 +1537,7 @@ export function TerminalPanel({
                 className={`terminal-tab-pill ${isActive ? "is-active" : ""}`}
                 title={t("terminalRename")}
               >
-                <span className={`terminal-tab-status ${sh.closed ? "closed" : "online"}`} />
+                <span className={`terminal-tab-status ${sh.closed || (isActive && !activeStatus.connected) ? "closed" : "online"}`} />
                 {isEditing ? (
                   <input
                     type="text"
@@ -1577,8 +1577,9 @@ export function TerminalPanel({
             className="terminal-tab-new"
             onClick={onNewShell}
             title={t("terminalNewTab")}
+            aria-label={t("terminalNewTab")}
           >
-            <Plus size={13} />
+            <Plus size={14} strokeWidth={2.2} />
           </button>
         </div>
 
@@ -1606,8 +1607,7 @@ export function TerminalPanel({
                 <span>{agentActivity.clientName}</span>
               </span>
             )}
-            <span className={`terminal-status-dot ${activeStatus.connected ? "online" : "offline"}`} />
-            <span className="terminal-size-badge">
+            <span className="terminal-size-badge tabular-nums">
               {activeStatus.cols}×{activeStatus.rows}
             </span>
             {activeStatus.heartbeating && (
@@ -1630,6 +1630,8 @@ export function TerminalPanel({
               </button>
             )}
           </div>
+
+          <span className="terminal-toolbar-divider" aria-hidden="true" />
 
           <button
             type="button"
@@ -1661,14 +1663,10 @@ export function TerminalPanel({
               }`}
               title={t("terminalHighlightScheme")}
             >
-              <Highlighter size={12} />
+              <Highlighter size={13} />
               <span className="terminal-btn-label">
                 {lang === "zh" ? activeHighlightPreset.nameZh : activeHighlightPreset.nameEn}
               </span>
-              <span
-                className="terminal-scheme-dot"
-                style={{ backgroundColor: activeHighlightPreset.swatch }}
-              />
             </button>
 
             {showHighlightMenu && (
@@ -1796,6 +1794,8 @@ export function TerminalPanel({
             <span className="terminal-btn-label">{t("terminalQuickCmds")}</span>
           </button>
 
+          <span className="terminal-toolbar-divider" aria-hidden="true" />
+
           <div className="terminal-btn-group">
             <button
               type="button"
@@ -1814,6 +1814,8 @@ export function TerminalPanel({
               ^D
             </button>
           </div>
+
+          <span className="terminal-toolbar-divider" aria-hidden="true" />
 
           <button
             type="button"
