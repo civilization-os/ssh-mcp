@@ -30,9 +30,9 @@ function readPackageVersion(): string {
     const __dirname = path.dirname(fileURLToPath(import.meta.url));
     const pkgPath = path.join(__dirname, "..", "package.json");
     const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8")) as { version?: string };
-    return pkg.version || "3.0.0-beta.1";
+    return pkg.version || "3.0.0-beta.2";
   } catch {
-    return "3.0.0-beta.1";
+    return "3.0.0-beta.2";
   }
 }
 

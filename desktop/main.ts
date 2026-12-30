@@ -9,8 +9,10 @@ import {
   downloadUpdate,
   getUpdateState,
   initializeUpdateManager,
+  isPrereleaseVersion,
   applyUpdaterProxy,
   quitAndInstallUpdate,
+  setAllowPrerelease,
 } from "./updateManager.js";
 
 type ProxyMode = "system" | "direct" | "fixed";
@@ -37,6 +39,7 @@ interface DesktopSettings {
   mcpEnabled: boolean;
   proxy: DesktopProxySettings;
   autoCheckUpdates: boolean;
+  allowPrerelease: boolean;
 }
 
 interface DesktopRuntimeState {
@@ -90,6 +93,7 @@ let mcpEnabled = false;
 let proxySettings: DesktopProxySettings = { ...DEFAULT_PROXY_SETTINGS };
 let proxyPassword = "";
 let autoCheckUpdates = true;
+let allowPrerelease = isPrereleaseVersion();
 let shuttingDown = false;
 let shutdownFinished = false;
 let startedAt = new Date().toISOString();
@@ -116,6 +120,7 @@ function getWindowIconPath(): string {
 }
 
 function readSettings(): DesktopSettings {
+  const defaultAllowPrerelease = isPrereleaseVersion();
   try {
     const parsed = JSON.parse(fs.readFileSync(getSettingsPath(), "utf-8")) as Partial<DesktopSettings>;
     let proxy: DesktopProxySettings = { ...DEFAULT_PROXY_SETTINGS };
@@ -128,12 +133,14 @@ function readSettings(): DesktopSettings {
       mcpEnabled: parsed.mcpEnabled === true,
       proxy,
       autoCheckUpdates: parsed.autoCheckUpdates !== false,
+      allowPrerelease: typeof parsed.allowPrerelease === "boolean" ? parsed.allowPrerelease : defaultAllowPrerelease,
     };
   } catch {
     return {
       mcpEnabled: false,
       proxy: { ...DEFAULT_PROXY_SETTINGS },
       autoCheckUpdates: true,
+      allowPrerelease: defaultAllowPrerelease,
     };
   }
 }
@@ -151,6 +158,7 @@ function persistSettings(): void {
     mcpEnabled,
     proxy: proxySettings,
     autoCheckUpdates,
+    allowPrerelease,
   } satisfies DesktopSettings);
 }
 
@@ -221,6 +229,7 @@ function getApplicationSettings() {
       clearPassword: false,
     } satisfies RendererProxySettings,
     autoCheckUpdates,
+    allowPrerelease,
   };
 }
 
@@ -276,6 +285,14 @@ function configuredProxyAuthority(settings: DesktopProxySettings = proxySettings
 function setAutoCheckUpdates(value: unknown) {
   if (typeof value !== "boolean") throw new TypeError("autoCheckUpdates must be a boolean");
   autoCheckUpdates = value;
+  persistSettings();
+  return getApplicationSettings();
+}
+
+function setAllowPrereleaseUpdates(value: unknown) {
+  if (typeof value !== "boolean") throw new TypeError("allowPrerelease must be a boolean");
+  allowPrerelease = value;
+  setAllowPrerelease(value);
   persistSettings();
   return getApplicationSettings();
 }
@@ -685,6 +702,7 @@ function registerIpcHandlers(): void {
   ipcMain.handle("desktop:set-proxy", (_event, value: unknown) => setApplicationProxy(value));
   ipcMain.handle("desktop:test-proxy", (_event, value: unknown) => testApplicationProxy(value));
   ipcMain.handle("desktop:set-auto-check-updates", (_event, value: unknown) => setAutoCheckUpdates(value));
+  ipcMain.handle("desktop:set-allow-prerelease", (_event, value: unknown) => setAllowPrereleaseUpdates(value));
   ipcMain.handle("desktop:get-update-state", () => getUpdateState());
   ipcMain.handle("desktop:check-for-updates", () => checkForUpdates());
   ipcMain.handle("desktop:download-update", () => downloadUpdate());
@@ -708,6 +726,7 @@ async function bootstrap(): Promise<void> {
   mcpEnabled = settings.mcpEnabled;
   proxySettings = settings.proxy;
   autoCheckUpdates = settings.autoCheckUpdates;
+  allowPrerelease = settings.allowPrerelease;
   await loadProxyPassword();
   await applyProxySettings(proxySettings);
   desktopPort = await findAvailablePort();
@@ -718,7 +737,7 @@ async function bootstrap(): Promise<void> {
   await waitForCoreReady();
   await syncProxyConfigToCore();
   persistRuntimeState();
-  initializeUpdateManager(broadcastUpdateState);
+  initializeUpdateManager(broadcastUpdateState, { allowPrerelease });
   registerIpcHandlers();
   await createMainWindow();
   if (autoCheckUpdates && app.isPackaged) {

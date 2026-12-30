@@ -22,6 +22,7 @@ interface SshMcpProxySettings {
 interface SshMcpApplicationSettings {
   proxy: SshMcpProxySettings;
   autoCheckUpdates: boolean;
+  allowPrerelease: boolean;
 }
 
 type SshMcpUpdatePhase = "idle" | "checking" | "available" | "downloading" | "downloaded" | "up-to-date" | "not-published" | "error" | "unsupported";
@@ -47,6 +48,7 @@ interface SshMcpDesktopApi {
   setProxy(settings: SshMcpProxySettings): Promise<SshMcpApplicationSettings>;
   testProxy?(settings: SshMcpProxySettings): Promise<{ ok: boolean; latencyMs?: number; error?: string }>;
   setAutoCheckUpdates(enabled: boolean): Promise<SshMcpApplicationSettings>;
+  setAllowPrerelease?(enabled: boolean): Promise<SshMcpApplicationSettings>;
   getUpdateState(): Promise<SshMcpUpdateState>;
   checkForUpdates(): Promise<SshMcpUpdateState>;
   downloadUpdate(): Promise<SshMcpUpdateState>;

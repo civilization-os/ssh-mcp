@@ -2,6 +2,14 @@
 
 本文件记录 `ssh-mcp` 各桌面端与服务端版本的主要功能更新与问题修复。
 
+## v3.0.0-beta.2 (2026-12-30)
+
+### 桌面端在线更新 (Beta Pre-release Update Channel)
+- **支持接收测试版更新 (Beta) 通道**：
+  - `desktop/updateManager.ts` 解除 `allowPrerelease = false` 硬编码，新增 `isPrereleaseVersion()` 与 `setAllowPrerelease()`；预发布构建默认开启测试版更新通道，正式版默认仅检查稳定版，切换通道时自动重置过期检查状态。
+  - `desktop/main.ts`、`desktop/preload.cts` 与 `ui/src/desktop.d.ts` 将 `allowPrerelease` 持久化至 `settings.json` 并通过 `desktop:set-allow-prerelease` IPC 同步。
+  - `ui/src/DesktopSettings.tsx` 在「在线更新」卡片中新增「接收测试版更新 (Beta)」开关、动态通道描述及 `BETA` 版本徽章。
+
 ## v3.0.0-beta.1 (2026-12-30)
 
 ### 快捷命令库独立化与分屏联动 (Standalone Quick Snippets & Split-Pane Companion)

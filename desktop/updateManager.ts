@@ -85,9 +85,13 @@ function describeError(error: unknown): string {
   return message;
 }
 
+export function isPrereleaseVersion(version = app.getVersion()): boolean {
+  return version.includes("-");
+}
+
 function isUpdateChannelMissing(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
-  return /latest\.yml|404|406|no published versions|unable to find latest version|production release exists|releases feed/i.test(message);
+  return /(latest|beta|alpha)\.yml|404|406|no published versions|unable to find latest version|production release exists|releases feed/i.test(message);
 }
 
 function emitUpdateError(error: unknown): DesktopUpdateState {
@@ -102,15 +106,41 @@ function emitUpdateError(error: unknown): DesktopUpdateState {
   return emit({ phase: "error", message: describeError(error) });
 }
 
-export function initializeUpdateManager(listener: (state: DesktopUpdateState) => void): void {
+export function setAllowPrerelease(enabled: boolean): void {
+  const next = Boolean(enabled);
+  const changed = autoUpdater.allowPrerelease !== next;
+  autoUpdater.allowPrerelease = next;
+  if (
+    changed &&
+    (state.phase === "available" ||
+      state.phase === "up-to-date" ||
+      state.phase === "not-published" ||
+      state.phase === "error")
+  ) {
+    emit({
+      phase: "idle",
+      availableVersion: null,
+      releaseName: null,
+      releaseNotes: null,
+      releaseDate: null,
+      percent: null,
+      message: "",
+    });
+  }
+}
+
+export function initializeUpdateManager(
+  listener: (state: DesktopUpdateState) => void,
+  options?: { allowPrerelease?: boolean },
+): void {
   onStateChanged = listener;
+  autoUpdater.allowPrerelease = options?.allowPrerelease ?? isPrereleaseVersion();
   if (initialized) return;
   initialized = true;
 
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.autoRunAppAfterInstall = true;
-  autoUpdater.allowPrerelease = false;
   autoUpdater.logger = console;
 
   autoUpdater.on("login", (authInfo: AuthInfo, callback: (username: string, password: string) => void) => {

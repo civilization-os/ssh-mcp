@@ -22,6 +22,7 @@ export interface DesktopProxySettings {
 export interface DesktopSettings {
   proxy: DesktopProxySettings;
   autoCheckUpdates: boolean;
+  allowPrerelease: boolean;
 }
 
 export interface DesktopUpdateState {
@@ -49,6 +50,8 @@ contextBridge.exposeInMainWorld("sshMcpDesktop", {
     ipcRenderer.invoke("desktop:test-proxy", settings),
   setAutoCheckUpdates: (enabled: boolean): Promise<DesktopSettings> =>
     ipcRenderer.invoke("desktop:set-auto-check-updates", enabled),
+  setAllowPrerelease: (enabled: boolean): Promise<DesktopSettings> =>
+    ipcRenderer.invoke("desktop:set-allow-prerelease", enabled),
   getUpdateState: (): Promise<DesktopUpdateState> => ipcRenderer.invoke("desktop:get-update-state"),
   checkForUpdates: (): Promise<DesktopUpdateState> => ipcRenderer.invoke("desktop:check-for-updates"),
   downloadUpdate: (): Promise<DesktopUpdateState> => ipcRenderer.invoke("desktop:download-update"),

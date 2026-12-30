@@ -10478,3 +10478,32 @@ dialog.snippet-modal-dialog::backdrop {
     margin-top: 0;
   }
 }
+
+/* --- Desktop Update Prerelease Channel Toggle & Badge --- */
+
+.desktop-update-toggles {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.desktop-beta-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  vertical-align: middle;
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.36);
+}
+
+[data-theme-group="light"] .desktop-beta-pill {
+  background: rgba(217, 119, 6, 0.12);
+  color: #b45309;
+  border-color: rgba(217, 119, 6, 0.32);
+}

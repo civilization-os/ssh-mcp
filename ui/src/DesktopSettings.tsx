@@ -25,6 +25,7 @@ const DEFAULT_SETTINGS: SshMcpApplicationSettings = {
     clearPassword: false,
   },
   autoCheckUpdates: true,
+  allowPrerelease: false,
 };
 
 const DEFAULT_UPDATE: SshMcpUpdateState = {
@@ -290,6 +291,16 @@ export function DesktopSettingsControl({ collapsed, lang }: DesktopSettingsContr
     }
   };
 
+  const setAllowPrerelease = async (enabled: boolean) => {
+    if (!api.setAllowPrerelease) return;
+    setError("");
+    try {
+      setSettings(await api.setAllowPrerelease(enabled));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+
   const runUpdateAction = async () => {
     setUpdateBusy(true);
     setError("");
@@ -506,7 +517,11 @@ export function DesktopSettingsControl({ collapsed, lang }: DesktopSettingsContr
                   <span className="update"><RefreshCw size={17} /></span>
                   <div>
                     <h3>{zh ? "在线更新" : "Online update"}</h3>
-                    <p>{zh ? "从 GitHub Releases 获取正式版本" : "Install stable releases from GitHub Releases"}</p>
+                    <p>
+                      {settings.allowPrerelease
+                        ? (zh ? "从 GitHub Releases 获取正式版与测试版 (Beta)" : "Install stable and Beta pre-releases from GitHub Releases")
+                        : (zh ? "从 GitHub Releases 获取正式版本" : "Install stable releases from GitHub Releases")}
+                    </p>
                   </div>
                   <em className={`update-phase phase-${update.phase}`}>{phaseLabel(update.phase, lang)}</em>
                 </div>
@@ -514,12 +529,18 @@ export function DesktopSettingsControl({ collapsed, lang }: DesktopSettingsContr
                 <div className="desktop-update-version">
                   <div>
                     <span>{zh ? "当前版本" : "Current"}</span>
-                    <strong>v{update.currentVersion || "—"}</strong>
+                    <strong>
+                      v{update.currentVersion || "—"}
+                      {update.currentVersion.includes("-") && <em className="desktop-beta-pill">BETA</em>}
+                    </strong>
                   </div>
                   <div className="version-line" />
                   <div>
                     <span>{zh ? "最新版本" : "Latest"}</span>
-                    <strong>{update.availableVersion ? `v${update.availableVersion}` : "—"}</strong>
+                    <strong>
+                      {update.availableVersion ? `v${update.availableVersion}` : "—"}
+                      {update.availableVersion?.includes("-") && <em className="desktop-beta-pill">BETA</em>}
+                    </strong>
                   </div>
                 </div>
 
@@ -550,14 +571,27 @@ export function DesktopSettingsControl({ collapsed, lang }: DesktopSettingsContr
                 )}
 
                 <div className="desktop-settings-card-footer update-footer">
-                  <label className="desktop-auto-update">
-                    <input
-                      type="checkbox"
-                      checked={settings.autoCheckUpdates}
-                      onChange={event => void setAutoCheck(event.target.checked)}
-                    />
-                    <span>{zh ? "启动时自动检查" : "Check automatically at startup"}</span>
-                  </label>
+                  <div className="desktop-update-toggles">
+                    <label className="desktop-auto-update">
+                      <input
+                        type="checkbox"
+                        checked={settings.autoCheckUpdates}
+                        onChange={event => void setAutoCheck(event.target.checked)}
+                      />
+                      <span>{zh ? "启动时自动检查" : "Check automatically at startup"}</span>
+                    </label>
+                    {api.setAllowPrerelease && (
+                      <label className="desktop-auto-update">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(settings.allowPrerelease)}
+                          disabled={update.phase === "checking" || update.phase === "downloading"}
+                          onChange={event => void setAllowPrerelease(event.target.checked)}
+                        />
+                        <span>{zh ? "接收测试版更新 (Beta)" : "Receive Beta pre-release updates"}</span>
+                      </label>
+                    )}
+                  </div>
                   <button
                     type="button"
                     className="desktop-settings-primary"
