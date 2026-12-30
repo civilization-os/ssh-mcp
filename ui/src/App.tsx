@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState, useRef } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { motion, AnimatePresence, LayoutGroup, MotionConfig } from "motion/react";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
@@ -15,12 +15,13 @@ import {
   type EnvironmentLevel,
   type SshSession,
 } from "./envTypes";
-import { type QuickSnippet } from "./snippetTypes";
+import { mergeMetadataRecords, type QuickSnippet } from "./snippetTypes";
 import {
   AgentInfoPopover,
   CommandPalette,
   SessionInfoPopover,
   type AgentActivityInfo,
+  type AppTab,
   type ShellSession,
 } from "./AppOverlays";
 import {
@@ -28,18 +29,21 @@ import {
   CreateGroupModal,
   SessionFormModal,
 } from "./AppModals";
+import { SnippetFormModal, type SnippetFormDraft } from "./SnippetFormModal";
+import type { SnippetsNavSelection } from "./SnippetsView";
 
 const EditorView = lazy(() => import("./EditorView").then(m => ({ default: m.EditorView })));
 const SftpView = lazy(() => import("./SftpView").then(m => ({ default: m.SftpView })));
 const MonitorView = lazy(() => import("./MonitorView").then(m => ({ default: m.MonitorView })));
 const TerminalPanel = lazy(() => import("./TerminalPanel").then(m => ({ default: m.TerminalPanel })));
 const EnvironmentView = lazy(() => import("./EnvironmentView").then(m => ({ default: m.EnvironmentView })));
+const SnippetsView = lazy(() => import("./SnippetsView").then(m => ({ default: m.SnippetsView })));
 const AuditView = lazy(() => import("./AuditView").then(m => ({ default: m.AuditView })));
 
 gsap.registerPlugin(useGSAP);
 import {
   Activity, Bot, ChevronDown, ChevronLeft, ChevronRight, FileText, FolderPlus, GripVertical, History, Info, Layers, NotebookText,
-  Pencil, Plus, Server, Search, ShieldCheck, TerminalSquare, Trash2, Globe, Palette
+  Pencil, Plus, Server, Search, ShieldCheck, Sparkles, TerminalSquare, Trash2, Globe, Palette
 } from "lucide-react";
 
 interface SessionPayload {
@@ -381,8 +385,18 @@ export default function App() {
   const [sessionInfoPopover, setSessionInfoPopover] = useState<{ sessionId: string; top: number; left: number } | null>(null);
   const sessionInfoPopoverRef = useRef<HTMLDivElement>(null);
   const [activityNow, setActivityNow] = useState<number>(() => Date.now());
-  const [pendingSnippetRun, setPendingSnippetRun] = useState<{ nonce: number; snippet: QuickSnippet; insertOnly?: boolean } | null>(null);
+  const [pendingSnippetRun, setPendingSnippetRun] = useState<{ nonce: number; snippet: QuickSnippet; insertOnly?: boolean; resolvedCmd?: string } | null>(null);
   const snippetsMigratedRef = useRef(false);
+  const [snippetModalState, setSnippetModalState] = useState<{
+    open: boolean;
+    mode: "create" | "edit" | "duplicate";
+    snippet: QuickSnippet | null;
+    draft: SnippetFormDraft | null;
+  }>({ open: false, mode: "create", snippet: null, draft: null });
+  const [snippetsNavState, setSnippetsNavState] = useState<{
+    selection: SnippetsNavSelection | null;
+    signal: number;
+  }>({ selection: null, signal: 0 });
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [focusedGroupId, setFocusedGroupId] = useState<string>("");
   const [pendingDeleteGroupId, setPendingDeleteGroupId] = useState<string>("");
@@ -422,12 +436,87 @@ export default function App() {
   };
   
   // Navigation Tabs
-  const [activeTab, setActiveTab] = useState<"terminal" | "sftp" | "monitor" | "environment" | "audit">("terminal");
+  const [activeTab, setActiveTab] = useState<AppTab>("terminal");
   const [auditRefreshKey, setAuditRefreshKey] = useState(0);
-  type SecondaryPaneContent = null | { type: "editor"; filePath: string } | { type: "monitor" };
+  type SecondaryPaneContent =
+    | null
+    | { type: "editor"; filePath: string }
+    | { type: "monitor" }
+    | { type: "snippets" };
   const [secondaryPane, setSecondaryPane] = useState<SecondaryPaneContent>(null);
   const [splitWidth, setSplitWidth] = useState(50);
   const isDragging = useRef(false);
+
+  const activeSessionObj = useMemo(
+    () => sessions.find(s => s.id === selectedSessionId) ?? null,
+    [sessions, selectedSessionId]
+  );
+  const activeGroupObj = useMemo(() => {
+    const targetGroupId = activeSessionObj?.groupId || focusedGroupId;
+    return targetGroupId ? groups.find(g => g.id === targetGroupId) ?? null : null;
+  }, [activeSessionObj?.groupId, focusedGroupId, groups]);
+  const activeSessionMetadata = useMemo(
+    () => mergeMetadataRecords(activeGroupObj?.metadata, activeSessionObj?.context?.metadata),
+    [activeGroupObj?.metadata, activeSessionObj?.context?.metadata]
+  );
+  const allSnippetTags = useMemo(() => {
+    const counts = new Map<string, { label: string; count: number }>();
+    for (const s of snippets) {
+      if (!s.tags) continue;
+      for (const tag of s.tags) {
+        const key = tag.toLowerCase();
+        const prev = counts.get(key);
+        if (prev) prev.count++;
+        else counts.set(key, { label: tag, count: 1 });
+      }
+    }
+    return Array.from(counts.values())
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+      .map(item => item.label);
+  }, [snippets]);
+
+  const openCreateSnippetModal = useCallback((draft?: SnippetFormDraft) => {
+    setSnippetModalState({ open: true, mode: "create", snippet: null, draft: draft ?? null });
+  }, []);
+
+  const openEditSnippetModal = useCallback((snippet: QuickSnippet) => {
+    setSnippetModalState({ open: true, mode: "edit", snippet, draft: null });
+  }, []);
+
+  const openDuplicateSnippetModal = useCallback((snippet: QuickSnippet) => {
+    setSnippetModalState({ open: true, mode: "duplicate", snippet, draft: null });
+  }, []);
+
+  const handleOpenSnippetsManager = useCallback((selection?: SnippetsNavSelection) => {
+    if (selection) {
+      setSnippetsNavState(prev => ({ selection, signal: prev.signal + 1 }));
+    }
+    setSecondaryPane(prev => (prev?.type === "snippets" ? null : prev));
+    setActiveTab("snippets");
+  }, []);
+
+  const handleToggleSnippetsPane = useCallback(() => {
+    setSecondaryPane(prev => {
+      if (prev?.type === "snippets") return null;
+      setSplitWidth(64);
+      return { type: "snippets" };
+    });
+  }, []);
+
+  const handleRunSnippet = useCallback(
+    (snippet: QuickSnippet, options?: { insertOnly?: boolean; resolvedCmd?: string; stayInView?: boolean }) => {
+      if (!options?.stayInView) {
+        setActiveTab("terminal");
+      }
+      setPendingSnippetRun(prev => ({
+        nonce: (prev?.nonce ?? 0) + 1,
+        snippet,
+        insertOnly: options?.insertOnly,
+        resolvedCmd: options?.resolvedCmd,
+      }));
+    },
+    []
+  );
   
   // Modal & Form States
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -1328,92 +1417,101 @@ export default function App() {
         )}
 
         {/* Tab Selection - Upgraded */}
-        {selectedSessionId && (
-          <nav
-            aria-label={lang === "zh" ? "主导航" : "Primary navigation"}
-            className={`rail-navigation${sidebarCollapsed ? " is-collapsed" : ""}`}
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: "2px",
-              alignItems: "stretch",
-              alignSelf: sidebarCollapsed ? "center" : "stretch",
-              position: "relative",
-              flexShrink: 0
-            }}
-          >
-            {([
-              { id: "terminal", icon: <TerminalSquare size={16} />, label: t("tabTerminal") },
-              { id: "sftp",     icon: <FileText size={16} />, label: t("tabSftp") },
-              { id: "monitor",  icon: <Activity size={16} />, label: t("tabMonitor") },
-              { id: "environment", icon: <Layers size={16} />, label: t("tabEnvironment") },
-              { id: "audit", icon: <History size={16} />, label: t("tabAudit") }
-            ] satisfies Array<{ id: "terminal" | "sftp" | "monitor" | "environment" | "audit"; icon: React.ReactNode; label: string }>).map(tab => {
-              const isActive = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  title={sidebarCollapsed ? tab.label : undefined}
-                  aria-current={isActive ? "page" : undefined}
-                  className={`rail-nav-item ${isActive ? "is-active" : ""}`}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    padding: sidebarCollapsed ? "0" : "8px 12px",
-                    width: sidebarCollapsed ? "36px" : "100%",
-                    height: "36px",
-                    cursor: "pointer",
-                    fontSize: "13px",
-                    fontWeight: isActive ? 600 : 500,
-                    position: "relative",
-                    border: "none",
-                    background: "transparent",
-                    justifyContent: sidebarCollapsed ? "center" : "flex-start",
-                    whiteSpace: "nowrap",
-                    textAlign: "left",
-                  }}
-                >
-                  {isActive && (
-                    <motion.div
-                      layoutId="activeRailTabIndicator"
-                      className="rail-nav-active-pill"
-                      transition={{ type: "spring", stiffness: 460, damping: 36, mass: 0.85 }}
-                    />
-                  )}
-                  <div style={{ 
-                    display: "flex", 
-                    alignItems: "center", 
-                    justifyContent: "center",
-                    width: "16px",
-                    flexShrink: 0,
-                    position: "relative",
-                    zIndex: 1,
-                  }}>
-                    {tab.icon}
-                  </div>
-                  
-                  {/* Text Label */}
-                  <span style={{ 
-                    position: "absolute",
-                    left: "38px",
-                    right: "10px",
-                    zIndex: 1,
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    opacity: sidebarCollapsed ? 0 : 1,
-                    transition: "opacity 0.16s ease",
-                    pointerEvents: "none",
-                    whiteSpace: "nowrap"
-                  }}>
-                    {tab.label}
-                  </span>
-                </button>
-              );
-            })}
-          </nav>
-        )}
+        <nav
+          aria-label={lang === "zh" ? "主导航" : "Primary navigation"}
+          className={`rail-navigation${sidebarCollapsed ? " is-collapsed" : ""}`}
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: "2px",
+            alignItems: "stretch",
+            alignSelf: sidebarCollapsed ? "center" : "stretch",
+            position: "relative",
+            flexShrink: 0
+          }}
+        >
+          {([
+            ...(selectedSessionId
+              ? ([
+                  { id: "terminal", icon: <TerminalSquare size={16} />, label: t("tabTerminal") },
+                  { id: "sftp",     icon: <FileText size={16} />, label: t("tabSftp") },
+                  { id: "monitor",  icon: <Activity size={16} />, label: t("tabMonitor") },
+                ] satisfies Array<{ id: AppTab; icon: React.ReactNode; label: string }>)
+              : []),
+            { id: "snippets", icon: <Sparkles size={16} />, label: t("tabSnippets") },
+            { id: "environment", icon: <Layers size={16} />, label: t("tabEnvironment") },
+            { id: "audit", icon: <History size={16} />, label: t("tabAudit") }
+          ] satisfies Array<{ id: AppTab; icon: React.ReactNode; label: string }>).map(tab => {
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  if (tab.id === "snippets") {
+                    handleOpenSnippetsManager();
+                  } else {
+                    setActiveTab(tab.id);
+                  }
+                }}
+                title={sidebarCollapsed ? tab.label : undefined}
+                aria-current={isActive ? "page" : undefined}
+                className={`rail-nav-item ${isActive ? "is-active" : ""}`}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  padding: sidebarCollapsed ? "0" : "8px 12px",
+                  width: sidebarCollapsed ? "36px" : "100%",
+                  height: "36px",
+                  cursor: "pointer",
+                  fontSize: "13px",
+                  fontWeight: isActive ? 600 : 500,
+                  position: "relative",
+                  border: "none",
+                  background: "transparent",
+                  justifyContent: sidebarCollapsed ? "center" : "flex-start",
+                  whiteSpace: "nowrap",
+                  textAlign: "left",
+                }}
+              >
+                {isActive && (
+                  <motion.div
+                    layoutId="activeRailTabIndicator"
+                    className="rail-nav-active-pill"
+                    transition={{ type: "spring", stiffness: 460, damping: 36, mass: 0.85 }}
+                  />
+                )}
+                <div style={{ 
+                  display: "flex", 
+                  alignItems: "center", 
+                  justifyContent: "center",
+                  width: "16px",
+                  flexShrink: 0,
+                  position: "relative",
+                  zIndex: 1,
+                }}>
+                  {tab.icon}
+                </div>
+                
+                {/* Text Label */}
+                <span style={{ 
+                  position: "absolute",
+                  left: "38px",
+                  right: "10px",
+                  zIndex: 1,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  opacity: sidebarCollapsed ? 0 : 1,
+                  transition: "opacity 0.16s ease",
+                  pointerEvents: "none",
+                  whiteSpace: "nowrap"
+                }}>
+                  {tab.label}
+                </span>
+              </button>
+            );
+          })}
+        </nav>
 
         {/* Sessions Section */}
         <div className="rail-content" style={{
@@ -1890,7 +1988,7 @@ export default function App() {
 
       {/* Main Panel */}
       <div className="workspace-panel">
-        {!selectedSessionId && !(activeTab === "environment" && focusedGroupId) && activeTab !== "audit" ? (
+        {!selectedSessionId && activeTab !== "environment" && activeTab !== "audit" && activeTab !== "snippets" ? (
           <div className="workspace-empty">
             <div className="workspace-empty-copy">
               <span className="workspace-kicker">AI OPERATIONS BRIDGE</span>
@@ -1909,6 +2007,15 @@ export default function App() {
                   <FolderPlus size={16} />
                   {t("newGroup")}
                 </button>
+                <button
+                  type="button"
+                  className="shadcn-btn shadcn-btn-outline"
+                  style={{ height: "46px", padding: "0 16px", borderRadius: "10px", gap: "8px", fontSize: "13px" }}
+                  onClick={() => handleOpenSnippetsManager()}
+                >
+                  <Sparkles size={16} />
+                  {t("tabSnippets")}
+                </button>
               </div>
             </div>
             <div className="workspace-flow-card" aria-label={lang === "zh" ? "连接流程" : "Connection flow"}>
@@ -1923,10 +2030,8 @@ export default function App() {
           <div className="monitor-chassis">
             <div className="monitor-bezel">
               <SelectedSessionView
-                session={sessions.find((s) => s.id === selectedSessionId) ?? null}
-                group={
-                  groups.find((g) => g.id === (sessions.find((s) => s.id === selectedSessionId)?.groupId || focusedGroupId)) ?? null
-                }
+                session={activeSessionObj}
+                group={activeGroupObj}
                 lang={lang}
                 activeTab={activeTab}
                 onEdit={openEditModal}
@@ -1940,12 +2045,7 @@ export default function App() {
               <div style={{ width: secondaryPane ? `${splitWidth}%` : "100%", height: "100%", overflow: "hidden", display: "flex", flexDirection: "column" }}>
                 <div style={{ display: "flex", flexDirection: "column", height: "100%", width: "100%", overflow: "hidden", position: "relative" }}>
                   <div style={{ display: activeTab === "terminal" && selectedSessionId ? "flex" : "none", flex: 1, height: "100%", width: "100%", overflow: "hidden", flexDirection: "column" }}>
-                    {effectiveActiveShellId ? (() => {
-                      const activeSession = sessions.find(s => s.id === selectedSessionId) ?? null;
-                      const activeGroup = activeSession?.groupId
-                        ? groups.find(g => g.id === activeSession.groupId) ?? null
-                        : null;
-                      return (
+                    {effectiveActiveShellId ? (
                       <Suspense fallback={<div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", color: "hsl(var(--muted-foreground))", fontSize: "12px" }}>{lang === "zh" ? "正在加载终端模块..." : "Loading terminal..."}</div>}>
                         <TerminalPanel
                           apiBase={API_BASE}
@@ -1955,14 +2055,20 @@ export default function App() {
                           themeId={themeId}
                           shells={filteredShells}
                           activeShellId={effectiveActiveShellId}
-                          sessionId={activeSession?.id ?? selectedSessionId}
-                          sessionLabel={activeSession?.label ?? null}
-                          groupId={activeSession?.groupId ?? null}
-                          groupName={activeGroup?.name ?? null}
+                          sessionId={activeSessionObj?.id ?? selectedSessionId}
+                          sessionLabel={activeSessionObj?.label ?? null}
+                          groupId={activeSessionObj?.groupId ?? null}
+                          groupName={activeGroupObj?.name ?? null}
+                          sessionMetadata={activeSessionMetadata}
                           snippets={snippets}
                           onRefreshSnippets={fetchSnippets}
                           pendingSnippetRun={pendingSnippetRun}
                           onClearPendingSnippetRun={() => setPendingSnippetRun(null)}
+                          isSnippetsPaneOpen={secondaryPane?.type === "snippets"}
+                          onToggleSnippetsPane={handleToggleSnippetsPane}
+                          onOpenSnippetsManager={() => handleOpenSnippetsManager(activeSessionObj ? { kind: "effective" } : { kind: "all" })}
+                          onOpenCreateSnippetModal={openCreateSnippetModal}
+                          onOpenEditSnippetModal={openEditSnippetModal}
                           agentActivity={getShellAgentActivity(effectiveActiveShellId)}
                           isTerminalTabActive={activeTab === "terminal"}
                           onSelectShell={setActiveShellId}
@@ -1974,8 +2080,7 @@ export default function App() {
                           onToggleMaximize={() => setTerminalMaximized(prev => !prev)}
                         />
                       </Suspense>
-                      );
-                    })() : (
+                    ) : (
                       <div style={{ display: "flex", flex: 1, alignItems: "center", justifyContent: "center" }}>
                         <div className="shadcn-card terminal-welcome-screen" style={{ padding: "40px", maxWidth: "480px", textAlign: "center", margin: "20px" }}>
                           <div style={{
@@ -2070,16 +2175,43 @@ export default function App() {
                       )}
                     </div>
                   )}
+                  {activeTab === "snippets" && (
+                    <div style={{ display: "flex", flex: 1, height: "100%", width: "100%", overflow: "hidden" }}>
+                      <Suspense fallback={<div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", color: "hsl(var(--muted-foreground))", fontSize: "12px" }}>{lang === "zh" ? "正在加载快捷命令库..." : "Loading snippets..."}</div>}>
+                        <SnippetsView
+                          apiBase={API_BASE}
+                          lang={lang}
+                          layout="full"
+                          snippets={snippets}
+                          sessions={sessions}
+                          groups={groups}
+                          activeSession={activeSessionObj}
+                          activeGroup={activeGroupObj}
+                          hasActivePty={Boolean(effectiveActiveShellId)}
+                          initialSelection={snippetsNavState.selection}
+                          selectionSignal={snippetsNavState.signal}
+                          onRefreshSnippets={fetchSnippets}
+                          onOpenCreateModal={openCreateSnippetModal}
+                          onOpenEditModal={openEditSnippetModal}
+                          onOpenDuplicateModal={openDuplicateSnippetModal}
+                          onRunSnippet={handleRunSnippet}
+                        />
+                      </Suspense>
+                    </div>
+                  )}
                   {activeTab === "environment" && (
                     <div style={{ display: "flex", flex: 1, height: "100%", width: "100%", overflow: "hidden" }}>
                       <Suspense fallback={<div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", color: "hsl(var(--muted-foreground))", fontSize: "12px" }}>{lang === "zh" ? "正在加载环境档案..." : "Loading environment dossier..."}</div>}>
                         <EnvironmentView
-                          session={sessions.find((s) => s.id === selectedSessionId) ?? null}
+                          session={activeSessionObj}
                           sessions={sessions}
                           groups={groups}
                           focusedGroupId={focusedGroupId}
                           snippets={snippets}
                           onRefreshSnippets={fetchSnippets}
+                          onCreateSnippet={(draft) => openCreateSnippetModal(draft)}
+                          onEditSnippet={openEditSnippetModal}
+                          onManageSnippetsInLibrary={(target) => handleOpenSnippetsManager(target)}
                           onSelectGroup={(gid) => setFocusedGroupId(gid)}
                           lang={lang}
                           onSelectSession={(sid) => {
@@ -2096,31 +2228,23 @@ export default function App() {
                       </Suspense>
                     </div>
                   )}
-                  {activeTab === "audit" && (() => {
-                    const activeSession = sessions.find((s) => s.id === selectedSessionId) ?? null;
-                    const activeGroup = activeSession?.groupId
-                      ? groups.find((g) => g.id === activeSession.groupId) ?? null
-                      : focusedGroupId
-                        ? groups.find((g) => g.id === focusedGroupId) ?? null
-                        : null;
-                    return (
-                      <div style={{ display: "flex", flex: 1, height: "100%", width: "100%", overflow: "hidden" }}>
-                        <Suspense fallback={<div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", color: "hsl(var(--muted-foreground))", fontSize: "12px" }}>{lang === "zh" ? "正在加载审计时间线..." : "Loading audit timeline..."}</div>}>
-                          <AuditView
-                            apiBase={API_BASE}
-                            lang={lang}
-                            session={activeSession}
-                            group={activeGroup}
-                            sessions={sessions}
-                            groups={groups}
-                            refreshKey={auditRefreshKey}
-                            initialClientFilter={auditClientFilter}
-                            onDataMutated={() => setRefreshNonce(n => n + 1)}
-                          />
-                        </Suspense>
-                      </div>
-                    );
-                  })()}
+                  {activeTab === "audit" && (
+                    <div style={{ display: "flex", flex: 1, height: "100%", width: "100%", overflow: "hidden" }}>
+                      <Suspense fallback={<div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", color: "hsl(var(--muted-foreground))", fontSize: "12px" }}>{lang === "zh" ? "正在加载审计时间线..." : "Loading audit timeline..."}</div>}>
+                        <AuditView
+                          apiBase={API_BASE}
+                          lang={lang}
+                          session={activeSessionObj}
+                          group={activeGroupObj}
+                          sessions={sessions}
+                          groups={groups}
+                          refreshKey={auditRefreshKey}
+                          initialClientFilter={auditClientFilter}
+                          onDataMutated={() => setRefreshNonce(n => n + 1)}
+                        />
+                      </Suspense>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -2136,8 +2260,8 @@ export default function App() {
                       position: "relative"
                     }}
                     onMouseDown={handleStartSplitResize}
-                    onDoubleClick={() => setSplitWidth(50)}
-                    title={lang === "zh" ? "拖拽调整宽度，双击恢复 50:50" : "Drag to resize, double-click to reset 50:50"}
+                    onDoubleClick={() => setSplitWidth(secondaryPane.type === "snippets" ? 64 : 50)}
+                    title={lang === "zh" ? "拖拽调整宽度，双击恢复默认比例" : "Drag to resize, double-click to reset split"}
                     onMouseEnter={(e) => e.currentTarget.style.backgroundColor = "rgba(45, 212, 191, 0.4)"}
                     onMouseLeave={(e) => { if (!isDragging.current) e.currentTarget.style.backgroundColor = "transparent"; }}
                   >
@@ -2157,6 +2281,26 @@ export default function App() {
                       )}
                       {secondaryPane.type === "monitor" && (
                         <MonitorView sessionId={selectedSessionId} lang={lang} />
+                      )}
+                      {secondaryPane.type === "snippets" && (
+                        <SnippetsView
+                          apiBase={API_BASE}
+                          lang={lang}
+                          layout="pane"
+                          snippets={snippets}
+                          sessions={sessions}
+                          groups={groups}
+                          activeSession={activeSessionObj}
+                          activeGroup={activeGroupObj}
+                          hasActivePty={Boolean(effectiveActiveShellId)}
+                          onRefreshSnippets={fetchSnippets}
+                          onOpenCreateModal={openCreateSnippetModal}
+                          onOpenEditModal={openEditSnippetModal}
+                          onOpenDuplicateModal={openDuplicateSnippetModal}
+                          onRunSnippet={handleRunSnippet}
+                          onOpenFullView={() => handleOpenSnippetsManager(activeSessionObj ? { kind: "effective" } : { kind: "all" })}
+                          onClosePane={() => setSecondaryPane(null)}
+                        />
                       )}
                     </Suspense>
                   </div>
@@ -2281,6 +2425,25 @@ export default function App() {
         }}
       />
 
+      {/* Shared Snippet Create / Edit / Duplicate Modal */}
+      <SnippetFormModal
+        open={snippetModalState.open}
+        apiBase={API_BASE}
+        lang={lang}
+        mode={snippetModalState.mode}
+        snippet={snippetModalState.snippet}
+        draft={snippetModalState.draft}
+        sessions={sessions}
+        groups={groups}
+        defaultSessionId={activeSessionObj?.id ?? null}
+        defaultGroupId={activeGroupObj?.id ?? null}
+        existingTags={allSnippetTags}
+        onClose={() => setSnippetModalState(prev => ({ ...prev, open: false }))}
+        onSaved={async () => {
+          await fetchSnippets();
+        }}
+      />
+
       {/* Command Palette (Ctrl+K) */}
       <CommandPalette
         open={commandPaletteOpen}
@@ -2301,15 +2464,30 @@ export default function App() {
           setSelectedSessionId(sessionId);
           setActiveTab("terminal");
         }}
-        onSelectTab={setActiveTab}
+        onSelectTab={(tab) => {
+          if (tab === "snippets") {
+            handleOpenSnippetsManager();
+          } else {
+            setActiveTab(tab);
+          }
+        }}
         onNewShell={() => {
           setActiveTab("terminal");
           void handleOpenShell();
         }}
-        onRunSnippet={(snippet) => {
-          setActiveTab("terminal");
-          setPendingSnippetRun(prev => ({ nonce: (prev?.nonce ?? 0) + 1, snippet }));
+        onRunSnippet={(snippet) => handleRunSnippet(snippet)}
+        onCopySnippet={(snippet) => {
+          void navigator.clipboard?.writeText(snippet.cmd);
         }}
+        onNewSnippet={() =>
+          openCreateSnippetModal(
+            activeSessionObj
+              ? { scope: "session", scopeId: activeSessionObj.id }
+              : activeGroupObj
+                ? { scope: "group", scopeId: activeGroupObj.id }
+                : { scope: "global" }
+          )
+        }
         onNewGroup={() => openCreateGroupModal(selectedSessionId || undefined)}
         onNewSession={openCreateModal}
         onToggleLang={() => setLang(prev => prev === "zh" ? "en" : "zh")}
@@ -2324,7 +2502,7 @@ interface SelectedSessionViewProps {
   session: SshSession | null;
   group: EnvironmentGroup | null;
   lang: Language;
-  activeTab: "terminal" | "sftp" | "monitor" | "environment" | "audit";
+  activeTab: AppTab;
   onEdit: (session: SshSession) => void;
   onOpenEnvironment: () => void;
 }

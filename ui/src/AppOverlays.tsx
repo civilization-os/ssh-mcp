@@ -43,7 +43,7 @@ export interface ShellSession {
   keepAlive?: boolean;
 }
 
-export type AppTab = "terminal" | "sftp" | "monitor" | "environment" | "audit";
+export type AppTab = "terminal" | "sftp" | "monitor" | "environment" | "snippets" | "audit";
 
 export interface SessionInfoPopoverState {
   sessionId: string;
@@ -303,6 +303,8 @@ export interface CommandPaletteProps {
   onSelectTab: (tab: AppTab) => void;
   onNewShell: () => void;
   onRunSnippet: (snippet: QuickSnippet) => void;
+  onCopySnippet: (snippet: QuickSnippet) => void;
+  onNewSnippet: () => void;
   onNewGroup: () => void;
   onNewSession: () => void;
   onToggleLang: () => void;
@@ -328,6 +330,8 @@ export function CommandPalette({
   onSelectTab,
   onNewShell,
   onRunSnippet,
+  onCopySnippet,
+  onNewSnippet,
   onNewGroup,
   onNewSession,
   onToggleLang,
@@ -338,6 +342,10 @@ export function CommandPalette({
   return (
     <AnimatePresence>
       {open && (() => {
+        const activeSession = sessions.find(s => s.id === selectedSessionId) ?? null;
+        const paletteSnippets = effectiveActiveShellId
+          ? getEffectiveSnippets(snippets, activeSession?.id ?? selectedSessionId, activeSession?.groupId ?? null)
+          : snippets;
         const allCommands = [
           ...groups.map(group => ({
             id: `group:${group.id}`,
@@ -376,38 +384,48 @@ export function CommandPalette({
               run: () => onSelectTab("monitor"),
             },
             {
-              id: "view:environment",
-              label: t("tabEnvironment"),
-              meta: lang === "zh" ? "切换视图" : "Switch view",
-              icon: <Layers size={14} />,
-              run: () => onSelectTab("environment"),
-            },
-            {
-              id: "view:audit",
-              label: t("tabAudit"),
-              meta: lang === "zh" ? "切换视图" : "Switch view",
-              icon: <History size={14} />,
-              run: () => onSelectTab("audit"),
-            },
-            {
               id: "action:new-shell",
               label: t("terminalNewTab"),
               meta: lang === "zh" ? "当前会话" : "Current session",
               icon: <Plus size={14} />,
               run: onNewShell,
             },
-            ...(effectiveActiveShellId ? (() => {
-              const activeSession = sessions.find(s => s.id === selectedSessionId) ?? null;
-              const effSnippets = getEffectiveSnippets(snippets, activeSession?.id ?? selectedSessionId, activeSession?.groupId ?? null);
-              return effSnippets.map(snippet => ({
-                id: `snippet:${snippet.id}`,
-                label: `${snippet.pinned ? "★ " : ""}${snippet.label}`,
-                meta: `${snippet.scope === "session" ? (lang === "zh" ? "会话命令" : "Session") : snippet.scope === "group" ? (lang === "zh" ? "环境命令" : "Group") : (lang === "zh" ? "全局命令" : "Global")}${snippet.updatedBy === "ai" ? " · AI" : ""} · ${snippet.cmd}`,
-                icon: <Sparkles size={14} style={{ color: snippet.updatedBy === "ai" ? "#a855f7" : "hsl(var(--primary))" }} />,
-                run: () => onRunSnippet(snippet),
-              }));
-            })() : []),
           ] : []),
+          {
+            id: "view:snippets",
+            label: t("tabSnippets"),
+            meta: lang === "zh" ? "管理全部快捷命令" : "Manage all quick snippets",
+            icon: <Sparkles size={14} style={{ color: "hsl(var(--primary))" }} />,
+            run: () => onSelectTab("snippets"),
+          },
+          {
+            id: "view:environment",
+            label: t("tabEnvironment"),
+            meta: lang === "zh" ? "切换视图" : "Switch view",
+            icon: <Layers size={14} />,
+            run: () => onSelectTab("environment"),
+          },
+          {
+            id: "view:audit",
+            label: t("tabAudit"),
+            meta: lang === "zh" ? "切换视图" : "Switch view",
+            icon: <History size={14} />,
+            run: () => onSelectTab("audit"),
+          },
+          {
+            id: "action:new-snippet",
+            label: t("terminalAddSnippet"),
+            meta: lang === "zh" ? "快捷命令库" : "Quick Snippets",
+            icon: <Plus size={14} />,
+            run: onNewSnippet,
+          },
+          ...paletteSnippets.map(snippet => ({
+            id: `snippet:${snippet.id}`,
+            label: `${snippet.pinned ? "★ " : ""}${snippet.label}`,
+            meta: `${snippet.scope === "session" ? (lang === "zh" ? "会话命令" : "Session") : snippet.scope === "group" ? (lang === "zh" ? "环境命令" : "Group") : (lang === "zh" ? "全局命令" : "Global")}${snippet.updatedBy === "ai" ? " · AI" : ""}${effectiveActiveShellId ? "" : (lang === "zh" ? " · 复制" : " · Copy")} · ${snippet.cmd}`,
+            icon: <Sparkles size={14} style={{ color: snippet.updatedBy === "ai" ? "#a855f7" : "hsl(var(--primary))" }} />,
+            run: () => (effectiveActiveShellId ? onRunSnippet(snippet) : onCopySnippet(snippet)),
+          })),
           {
             id: "action:new-group",
             label: t("newGroup"),

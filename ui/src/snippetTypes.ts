@@ -51,6 +51,88 @@ export function renderSnippetCommand(cmd: string, values: Record<string, string>
   });
 }
 
+export type SnippetSortMode = "default" | "most-used" | "recent" | "updated";
+
+export function mergeMetadataRecords(
+  groupMeta?: Record<string, string> | null,
+  sessionMeta?: Record<string, string> | null
+): Record<string, string> {
+  return {
+    ...(groupMeta ?? {}),
+    ...(sessionMeta ?? {}),
+  };
+}
+
+export function resolveSnippetVariableDefaults(
+  vars: SnippetVariableSpec[],
+  metadata?: Record<string, string> | null
+): { values: Record<string, string>; fromMetadata: Record<string, boolean> } {
+  const values: Record<string, string> = {};
+  const fromMetadata: Record<string, boolean> = {};
+  const metaEntries = metadata ? Object.entries(metadata) : [];
+
+  for (const v of vars) {
+    let matchedValue: string | undefined;
+    if (metadata && Object.prototype.hasOwnProperty.call(metadata, v.name)) {
+      const exact = metadata[v.name];
+      if (typeof exact === "string" && exact.trim() !== "") {
+        matchedValue = exact;
+      }
+    }
+    if (matchedValue === undefined && metaEntries.length > 0) {
+      const lower = v.name.toLowerCase();
+      const found = metaEntries.find(
+        ([k, val]) => k.toLowerCase() === lower && typeof val === "string" && val.trim() !== ""
+      );
+      if (found) matchedValue = found[1];
+    }
+
+    if (matchedValue !== undefined) {
+      values[v.name] = matchedValue;
+      fromMetadata[v.name] = true;
+    } else {
+      values[v.name] = v.defaultValue ?? "";
+      fromMetadata[v.name] = false;
+    }
+  }
+
+  return { values, fromMetadata };
+}
+
+export function sortSnippetsByMode(
+  list: QuickSnippet[],
+  mode: SnippetSortMode = "default"
+): QuickSnippet[] {
+  const scopeOrder: Record<SnippetScope, number> = {
+    global: 0,
+    group: 1,
+    session: 2,
+  };
+  return [...list].sort((a, b) => {
+    if (mode === "most-used") {
+      const useDiff = (b.useCount ?? 0) - (a.useCount ?? 0);
+      if (useDiff !== 0) return useDiff;
+      const pinDiff = (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
+      if (pinDiff !== 0) return pinDiff;
+      return (b.lastUsedAt ?? 0) - (a.lastUsedAt ?? 0);
+    }
+    if (mode === "recent") {
+      const recentDiff = (b.lastUsedAt ?? 0) - (a.lastUsedAt ?? 0);
+      if (recentDiff !== 0) return recentDiff;
+      return (b.useCount ?? 0) - (a.useCount ?? 0);
+    }
+    if (mode === "updated") {
+      const updDiff = (b.updatedAt ?? b.createdAt ?? 0) - (a.updatedAt ?? a.createdAt ?? 0);
+      if (updDiff !== 0) return updDiff;
+    }
+    const pinDiff = (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
+    if (pinDiff !== 0) return pinDiff;
+    const scopeDiff = scopeOrder[a.scope] - scopeOrder[b.scope];
+    if (scopeDiff !== 0) return scopeDiff;
+    return (a.createdAt ?? 0) - (b.createdAt ?? 0);
+  });
+}
+
 export function getEffectiveSnippets(
   allSnippets: QuickSnippet[],
   sessionId?: string | null,
@@ -62,16 +144,16 @@ export function getEffectiveSnippets(
     if (item.scope === "session") return Boolean(sessionId && item.scopeId === sessionId);
     return false;
   });
-  const scopeOrder: Record<SnippetScope, number> = {
-    global: 0,
-    group: 1,
-    session: 2,
-  };
-  return filtered.sort((a, b) => {
-    const pinDiff = (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
-    if (pinDiff !== 0) return pinDiff;
-    const scopeDiff = scopeOrder[a.scope] - scopeOrder[b.scope];
-    if (scopeDiff !== 0) return scopeDiff;
-    return (a.createdAt ?? 0) - (b.createdAt ?? 0);
-  });
+  return sortSnippetsByMode(filtered, "default");
+}
+
+export function exportSnippetsAsJson(snippets: QuickSnippet[]): void {
+  const payload = JSON.stringify(snippets, null, 2);
+  const blob = new Blob([payload], { type: "application/json;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `ssh-mcp-snippets-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
 }

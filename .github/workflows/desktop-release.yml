@@ -52,10 +52,18 @@ jobs:
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $tag = "${{ github.ref_name }}"
+          $isPrerelease = $version -match "-"
+          $channelYml = "release/latest.yml"
+          if ($isPrerelease -and ($version -match "-([0-9A-Za-z]+)")) {
+            $candidateYml = "release/$($Matches[1]).yml"
+            if (Test-Path -LiteralPath $candidateYml) {
+              $channelYml = $candidateYml
+            }
+          }
           $assets = @(
             "release/SSH-MCP-Desktop-Setup-$version-x64.exe",
             "release/SSH-MCP-Desktop-Setup-$version-x64.exe.blockmap",
-            "release/latest.yml"
+            $channelYml
           )
           foreach ($asset in $assets) {
             if (-not (Test-Path -LiteralPath $asset)) {
@@ -96,8 +104,16 @@ jobs:
 
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release edit $tag --notes-file $notesFile
+            if ($isPrerelease) {
+              gh release edit $tag --notes-file $notesFile --prerelease
+            } else {
+              gh release edit $tag --notes-file $notesFile --prerelease=false
+            }
             gh release upload $tag $assets --clobber
           } else {
-            gh release create $tag $assets --title $version --notes-file $notesFile --verify-tag
+            if ($isPrerelease) {
+              gh release create $tag $assets --title $version --notes-file $notesFile --verify-tag --prerelease
+            } else {
+              gh release create $tag $assets --title $version --notes-file $notesFile --verify-tag
+            }
           }

@@ -5,8 +5,11 @@ import {
   Check,
   ChevronDown,
   Copy,
+  ExternalLink,
   FolderPlus,
   Layers,
+  Pencil,
+  Pin,
   Plus,
   Save,
   Server,
@@ -31,7 +34,7 @@ import {
   type EnvironmentLevel,
   type SshSession,
 } from "./envTypes";
-import { extractSnippetVariables, type QuickSnippet } from "./snippetTypes";
+import { extractSnippetVariables, type QuickSnippet, type SnippetScope } from "./snippetTypes";
 import { ContextHistoryPanel } from "./ContextHistoryPanel";
 
 interface KeyValueRow {
@@ -47,11 +50,142 @@ interface EnvironmentViewProps {
   focusedGroupId?: string;
   snippets?: QuickSnippet[];
   onRefreshSnippets?: () => void | Promise<void>;
+  onCreateSnippet?: (draft: { scope: SnippetScope; scopeId: string }) => void;
+  onEditSnippet?: (snippet: QuickSnippet) => void;
+  onManageSnippetsInLibrary?: (target: { kind: "group"; groupId: string } | { kind: "session"; sessionId: string }) => void;
   onSelectGroup?: (groupId: string) => void;
   lang: Language;
   onSelectSession: (sessionId: string) => void;
   onOpenCreateGroup: (assignSessionId?: string) => void;
   onDataMutated: () => void;
+}
+
+function ScopedSnippetSection({
+  title,
+  emptyHint,
+  items,
+  lang,
+  copiedKey,
+  onCopyValue,
+  onAdd,
+  onEdit,
+  onTogglePin,
+  onDelete,
+  onOpenInLibrary,
+}: {
+  title: string;
+  emptyHint: string;
+  items: QuickSnippet[];
+  lang: Language;
+  copiedKey: string;
+  onCopyValue: (key: string, val: string) => void;
+  onAdd?: () => void;
+  onEdit?: (snippet: QuickSnippet) => void;
+  onTogglePin: (snippet: QuickSnippet) => void;
+  onDelete: (snippetId: string) => void;
+  onOpenInLibrary?: () => void;
+}) {
+  return (
+    <>
+      <div className="env-field-label-row">
+        <label
+          className="env-field-label"
+          style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}
+          title={lang === "zh" ? "与终端快捷栏、命令库及 AI 实时同步" : "Synced live with terminal, snippet library & AI"}
+        >
+          <TerminalSquare size={12} />
+          {title} ({items.length})
+        </label>
+        <div style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+          {onAdd && (
+            <button
+              type="button"
+              className="shadcn-btn shadcn-btn-outline env-mini-action"
+              onClick={onAdd}
+            >
+              <Plus size={12} />
+              {lang === "zh" ? "添加命令" : "Add Snippet"}
+            </button>
+          )}
+          {onOpenInLibrary && (
+            <button
+              type="button"
+              className="shadcn-btn shadcn-btn-ghost env-mini-action"
+              onClick={onOpenInLibrary}
+              title={lang === "zh" ? "在快捷命令库中查看与批量管理" : "Manage in Quick Snippets library"}
+            >
+              <ExternalLink size={11} />
+              {lang === "zh" ? "命令库" : "Library"}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {items.length > 0 ? (
+        <div className="env-snippet-list">
+          {items.map((item) => {
+            const vars = item.variables?.length ? item.variables : extractSnippetVariables(item.cmd);
+            return (
+              <div key={item.id} className="env-snippet-item">
+                <div className="env-snippet-item-main">
+                  <div className="env-snippet-item-head">
+                    {item.pinned && <Pin size={10} className="snippet-card-pin-mark" />}
+                    <strong>{item.label}</strong>
+                    {vars.length > 0 && (
+                      <span className="terminal-cmd-var-badge" title={vars.map((v) => v.name).join(", ")}>
+                        {"{}"}
+                      </span>
+                    )}
+                    {item.updatedBy === "ai" && <span className="terminal-cmd-ai-badge">AI</span>}
+                  </div>
+                  <code>{item.cmd}</code>
+                  {item.description && <small>{item.description}</small>}
+                </div>
+                <div className="env-snippet-item-actions">
+                  <button
+                    type="button"
+                    className={`env-kv-icon-btn${item.pinned ? " is-active" : ""}`}
+                    title={item.pinned ? (lang === "zh" ? "取消置顶" : "Unpin") : (lang === "zh" ? "置顶" : "Pin")}
+                    onClick={() => onTogglePin(item)}
+                  >
+                    <Pin size={12} />
+                  </button>
+                  <button
+                    type="button"
+                    className="env-kv-icon-btn"
+                    title={lang === "zh" ? "复制命令" : "Copy command"}
+                    onClick={() => onCopyValue(`snp:${item.id}`, item.cmd)}
+                  >
+                    {copiedKey === `snp:${item.id}` ? <Check size={12} /> : <Copy size={12} />}
+                  </button>
+                  {onEdit && (
+                    <button
+                      type="button"
+                      className="env-kv-icon-btn"
+                      title={lang === "zh" ? "编辑命令" : "Edit snippet"}
+                      onClick={() => onEdit(item)}
+                    >
+                      <Pencil size={12} />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="env-kv-icon-btn is-danger"
+                    title={lang === "zh" ? "删除快捷命令" : "Delete snippet"}
+                    onClick={() => onDelete(item.id)}
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="env-kv-empty">{emptyHint}</div>
+      )}
+    </>
+  );
 }
 
 function recordToRows(rec?: Record<string, string>): KeyValueRow[] {
@@ -91,6 +225,9 @@ function GroupDossierEditor({
   sessions,
   groupSnippets,
   onRefreshSnippets,
+  onCreateSnippet,
+  onEditSnippet,
+  onOpenSnippetsLibrary,
   lang,
   copiedKey,
   onCopyValue,
@@ -103,6 +240,9 @@ function GroupDossierEditor({
   sessions: SshSession[];
   groupSnippets: QuickSnippet[];
   onRefreshSnippets?: () => void | Promise<void>;
+  onCreateSnippet?: () => void;
+  onEditSnippet?: (snippet: QuickSnippet) => void;
+  onOpenSnippetsLibrary?: () => void;
   lang: Language;
   copiedKey: string;
   onCopyValue: (key: string, val: string) => void;
@@ -127,41 +267,18 @@ function GroupDossierEditor({
   const [confirmDeleteGroup, setConfirmDeleteGroup] = useState(false);
   const [addingMemberId, setAddingMemberId] = useState("");
   const [groupSubTab, setGroupSubTab] = useState<"basics" | "notes" | "ops">("basics");
-  const [newSnipLabel, setNewSnipLabel] = useState("");
-  const [newSnipCmd, setNewSnipCmd] = useState("");
-  const [newSnipDesc, setNewSnipDesc] = useState("");
-  const [snipBusy, setSnipBusy] = useState(false);
 
-  const handleAddGroupSnippet = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cmd = newSnipCmd.trim();
-    if (!cmd || snipBusy) return;
-    setSnipBusy(true);
-    setGroupError("");
+  const handleToggleGroupSnippetPin = async (snippet: QuickSnippet) => {
     try {
-      const res = await fetch("/api/snippets", {
-        method: "POST",
+      const res = await fetch(`/api/snippets/${encodeURIComponent(snippet.id)}`, {
+        method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          label: newSnipLabel.trim() || cmd,
-          cmd,
-          description: newSnipDesc.trim() || undefined,
-          scope: "group",
-          scopeId: activeGroup.id,
-        }),
+        body: JSON.stringify({ pinned: !snippet.pinned }),
       });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || `HTTP ${res.status}`);
-      }
-      setNewSnipLabel("");
-      setNewSnipCmd("");
-      setNewSnipDesc("");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       await onRefreshSnippets?.();
     } catch (err) {
       setGroupError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSnipBusy(false);
     }
   };
 
@@ -695,96 +812,23 @@ function GroupDossierEditor({
       </div>
 
       <div className="env-field-block" style={{ display: groupSubTab === "ops" ? undefined : "none" }}>
-        <div className="env-field-label-row">
-          <label
-            className="env-field-label"
-            style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}
-            title={lang === "zh" ? "与终端快捷栏及 AI 实时同步" : "Synced live with terminal & AI"}
-          >
-            <TerminalSquare size={12} />
-            {lang === "zh"
-              ? `快捷命令 (${groupSnippets.length})`
-              : `Quick Snippets (${groupSnippets.length})`}
-          </label>
-        </div>
-
-        {groupSnippets.length > 0 && (
-          <div className="env-snippet-list">
-            {groupSnippets.map((item) => {
-              const vars = item.variables?.length ? item.variables : extractSnippetVariables(item.cmd);
-              return (
-                <div key={item.id} className="env-snippet-item">
-                  <div className="env-snippet-item-main">
-                    <div className="env-snippet-item-head">
-                      <strong>{item.label}</strong>
-                      {vars.length > 0 && (
-                        <span className="terminal-cmd-var-badge" title={vars.map((v) => v.name).join(", ")}>
-                          {"{}"}
-                        </span>
-                      )}
-                      {item.updatedBy === "ai" && <span className="terminal-cmd-ai-badge">AI</span>}
-                    </div>
-                    <code>{item.cmd}</code>
-                    {item.description && <small>{item.description}</small>}
-                  </div>
-                  <div className="env-snippet-item-actions">
-                    <button
-                      type="button"
-                      className="env-kv-icon-btn"
-                      title={lang === "zh" ? "复制命令" : "Copy command"}
-                      onClick={() => onCopyValue(`snp:${item.id}`, item.cmd)}
-                    >
-                      {copiedKey === `snp:${item.id}` ? <Check size={12} /> : <Copy size={12} />}
-                    </button>
-                    <button
-                      type="button"
-                      className="env-kv-icon-btn is-danger"
-                      title={lang === "zh" ? "删除快捷命令" : "Delete snippet"}
-                      onClick={() => void handleDeleteGroupSnippet(item.id)}
-                    >
-                      <Trash2 size={12} />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        <form onSubmit={(e) => void handleAddGroupSnippet(e)} className="env-snippet-add-form">
-          <input
-            type="text"
-            className="shadcn-input env-input"
-            placeholder={lang === "zh" ? "名称（可选）" : "Label (optional)"}
-            value={newSnipLabel}
-            onChange={(e) => setNewSnipLabel(e.target.value)}
-            style={{ width: "120px" }}
-          />
-          <input
-            type="text"
-            required
-            className="shadcn-input env-input env-snippet-cmd-input"
-            placeholder={lang === "zh" ? "命令（支持 {{变量:默认值}}）" : "Command (supports {{var:default}})"}
-            value={newSnipCmd}
-            onChange={(e) => setNewSnipCmd(e.target.value)}
-          />
-          <input
-            type="text"
-            className="shadcn-input env-input"
-            placeholder={lang === "zh" ? "说明（可选）" : "Note (optional)"}
-            value={newSnipDesc}
-            onChange={(e) => setNewSnipDesc(e.target.value)}
-            style={{ width: "140px" }}
-          />
-          <button
-            type="submit"
-            disabled={snipBusy || !newSnipCmd.trim()}
-            className="shadcn-btn shadcn-btn-outline env-mini-action"
-          >
-            <Plus size={12} />
-            {lang === "zh" ? "添加" : "Add"}
-          </button>
-        </form>
+        <ScopedSnippetSection
+          title={lang === "zh" ? "环境组快捷命令" : "Group Quick Snippets"}
+          emptyHint={
+            lang === "zh"
+              ? "尚未配置该环境组的共享命令。点击「添加命令」创建后，组内所有主机终端与 AI 均立即可用。"
+              : "No shared group snippets yet. Click Add Snippet to share commands across all hosts in this group and AI."
+          }
+          items={groupSnippets}
+          lang={lang}
+          copiedKey={copiedKey}
+          onCopyValue={onCopyValue}
+          onAdd={onCreateSnippet}
+          onEdit={onEditSnippet}
+          onTogglePin={(item) => void handleToggleGroupSnippetPin(item)}
+          onDelete={(id) => void handleDeleteGroupSnippet(id)}
+          onOpenInLibrary={onOpenSnippetsLibrary}
+        />
       </div>
 
       <div style={{ display: groupSubTab === "ops" ? undefined : "none" }}>
@@ -842,6 +886,11 @@ function NodeDossierEditor({
   session,
   groups,
   activeGroup,
+  nodeSnippets,
+  onRefreshSnippets,
+  onCreateSnippet,
+  onEditSnippet,
+  onOpenSnippetsLibrary,
   lang,
   copiedKey,
   onCopyValue,
@@ -850,6 +899,11 @@ function NodeDossierEditor({
   session: SshSession;
   groups: EnvironmentGroup[];
   activeGroup: EnvironmentGroup | null;
+  nodeSnippets: QuickSnippet[];
+  onRefreshSnippets?: () => void | Promise<void>;
+  onCreateSnippet?: () => void;
+  onEditSnippet?: (snippet: QuickSnippet) => void;
+  onOpenSnippetsLibrary?: () => void;
   lang: Language;
   copiedKey: string;
   onCopyValue: (key: string, val: string) => void;
@@ -868,6 +922,30 @@ function NodeDossierEditor({
   const [nodeError, setNodeError] = useState("");
   const [groupMenuOpen, setGroupMenuOpen] = useState(false);
   const groupMenuRef = useRef<HTMLDivElement>(null);
+
+  const handleToggleNodeSnippetPin = async (snippet: QuickSnippet) => {
+    try {
+      const res = await fetch(`/api/snippets/${encodeURIComponent(snippet.id)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pinned: !snippet.pinned }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      await onRefreshSnippets?.();
+    } catch (err) {
+      setNodeError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleDeleteNodeSnippet = async (snippetId: string) => {
+    try {
+      const res = await fetch(`/api/snippets/${encodeURIComponent(snippetId)}`, { method: "DELETE" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      await onRefreshSnippets?.();
+    } catch (err) {
+      setNodeError(err instanceof Error ? err.message : String(err));
+    }
+  };
 
   useEffect(() => {
     if (!groupMenuOpen) return;
@@ -1304,6 +1382,26 @@ function NodeDossierEditor({
         </div>
       )}
 
+      <div className="env-field-block">
+        <ScopedSnippetSection
+          title={lang === "zh" ? "节点专属快捷命令" : "Node Quick Snippets"}
+          emptyHint={
+            lang === "zh"
+              ? "尚未配置该主机的专属快捷命令。点击「添加命令」创建后，仅在该主机终端与 AI 上下文中生效。"
+              : "No host-specific snippets yet. Snippets added here apply only to this host and its AI context."
+          }
+          items={nodeSnippets}
+          lang={lang}
+          copiedKey={copiedKey}
+          onCopyValue={onCopyValue}
+          onAdd={onCreateSnippet}
+          onEdit={onEditSnippet}
+          onTogglePin={(item) => void handleToggleNodeSnippetPin(item)}
+          onDelete={(id) => void handleDeleteNodeSnippet(id)}
+          onOpenInLibrary={onOpenSnippetsLibrary}
+        />
+      </div>
+
       <ContextHistoryPanel
         targetType="session"
         targetId={session.id}
@@ -1332,6 +1430,9 @@ export function EnvironmentView({
   focusedGroupId,
   snippets = [],
   onRefreshSnippets,
+  onCreateSnippet,
+  onEditSnippet,
+  onManageSnippetsInLibrary,
   onSelectGroup,
   lang,
   onSelectSession,
@@ -1374,6 +1475,14 @@ export function EnvironmentView({
         ? snippets.filter((s) => s.scope === "group" && s.scopeId === activeGroup.id)
         : [],
     [activeGroup, snippets]
+  );
+
+  const activeNodeSnippets = useMemo(
+    () =>
+      session
+        ? snippets.filter((s) => s.scope === "session" && s.scopeId === session.id)
+        : [],
+    [session, snippets]
   );
 
   const handlePickGroup = (groupId: string) => {
@@ -1508,6 +1617,17 @@ export function EnvironmentView({
               sessions={sessions}
               groupSnippets={activeGroupSnippets}
               onRefreshSnippets={onRefreshSnippets}
+              onCreateSnippet={
+                onCreateSnippet
+                  ? () => onCreateSnippet({ scope: "group", scopeId: activeGroup.id })
+                  : undefined
+              }
+              onEditSnippet={onEditSnippet}
+              onOpenSnippetsLibrary={
+                onManageSnippetsInLibrary
+                  ? () => onManageSnippetsInLibrary({ kind: "group", groupId: activeGroup.id })
+                  : undefined
+              }
               lang={lang}
               copiedKey={copiedKey}
               onCopyValue={copyValue}
@@ -1612,6 +1732,19 @@ export function EnvironmentView({
               session={session}
               groups={groups}
               activeGroup={activeNodeGroup}
+              nodeSnippets={activeNodeSnippets}
+              onRefreshSnippets={onRefreshSnippets}
+              onCreateSnippet={
+                onCreateSnippet
+                  ? () => onCreateSnippet({ scope: "session", scopeId: session.id })
+                  : undefined
+              }
+              onEditSnippet={onEditSnippet}
+              onOpenSnippetsLibrary={
+                onManageSnippetsInLibrary
+                  ? () => onManageSnippetsInLibrary({ kind: "session", sessionId: session.id })
+                  : undefined
+              }
               lang={lang}
               copiedKey={copiedKey}
               onCopyValue={copyValue}
